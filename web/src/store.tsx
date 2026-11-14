@@ -1,0 +1,84 @@
+import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { api } from './api';
+import type { AppState, Task } from './types';
+
+interface Store {
+  state: AppState;
+  /** Run a mutation, show errors as a toast, then refresh data from the server. */
+  run: <T>(fn: () => Promise<T>, okMsg?: string) => Promise<T | undefined>;
+  toast: (msg: string, kind?: 'ok' | 'error') => void;
+  openTask: (id: number | 'new', preset?: Partial<Task>) => void;
+  closeTask: () => void;
+  areas: string[];
+}
+
+const Ctx = createContext<Store | null>(null);
+export const useStore = () => useContext(Ctx)!;
+
+interface Toast { id: number; msg: string; kind: 'ok' | 'error' }
+
+export function StoreProvider({ children, onOpenTask, onCloseTask }: {
+  children: (state: AppState | null, error: string | null) => ReactNode;
+  onOpenTask: (id: number | 'new', preset?: Partial<Task>) => void;
+  onCloseTask: () => void;
+}) {
+  const [state, setState] = useState<AppState | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [toasts, setToasts] = useState<Toast[]>([]);
+
+  const reload = useCallback(async () => {
+    try {
+      setState(await api.state());
+      setError(null);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }, []);
+
+  useEffect(() => {
+    reload();
+    // Pick up changes made on another device when coming back to the app
+    const onFocus = () => document.visibilityState === 'visible' && reload();
+    document.addEventListener('visibilitychange', onFocus);
+    return () => document.removeEventListener('visibilitychange', onFocus);
+  }, [reload]);
+
+  const toast = useCallback((msg: string, kind: 'ok' | 'error' = 'ok') => {
+    const id = Date.now() + Math.random();
+    setToasts((t) => [...t, { id, msg, kind }]);
+    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), kind === 'error' ? 4500 : 2500);
+  }, []);
+
+  const run = useCallback(async <T,>(fn: () => Promise<T>, okMsg?: string) => {
+    try {
+      const r = await fn();
+      if (okMsg) toast(okMsg);
+      await reload();
+      return r;
+    } catch (e) {
+      toast((e as Error).message, 'error');
+      await reload();
+      return undefined;
+    }
+  }, [reload, toast]);
+
+  const areas = useMemo(() => {
+    const s = new Set<string>();
+    state?.tasks.forEach((t) => s.add(t.area));
+    state?.inventory.forEach((i) => s.add(i.area));
+    return [...s].filter(Boolean).sort((a, b) => a.localeCompare(b, 'he'));
+  }, [state]);
+
+  const value = useMemo<Store | null>(() => state && ({
+    state, run, toast, areas, openTask: onOpenTask, closeTask: onCloseTask,
+  }), [state, run, toast, areas, onOpenTask, onCloseTask]);
+
+  return (
+    <>
+      {value ? <Ctx.Provider value={value}>{children(state, error)}</Ctx.Provider> : children(null, error)}
+      <div className="toasts">
+        {toasts.map((t) => <div key={t.id} className={`toast ${t.kind}`}>{t.msg}</div>)}
+      </div>
+    </>
+  );
+}

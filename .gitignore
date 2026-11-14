@@ -1,0 +1,5 @@
+node_modules/
+web/dist/
+data/*.db*
+data/seed.json
+__pycache__/

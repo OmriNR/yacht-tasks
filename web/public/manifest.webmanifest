@@ -1,0 +1,11 @@
+{
+  "name": "יומן הסירה",
+  "short_name": "הסירה",
+  "start_url": "/",
+  "display": "standalone",
+  "dir": "rtl",
+  "lang": "he",
+  "background_color": "#f4f6f8",
+  "theme_color": "#0b3954",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}
