@@ -2,7 +2,7 @@
 import { spawn } from 'node:child_process';
 
 const procs = [
-  spawn('node', ['--watch-path=server', '--disable-warning=ExperimentalWarning', 'server/index.mjs'],
+  spawn('node', ['--watch-path=server', 'server/index.mjs'],
     { stdio: 'inherit', env: { ...process.env, PORT: '3000' } }),
   spawn('npx', ['vite', '--host'], { stdio: 'inherit' }),
 ];

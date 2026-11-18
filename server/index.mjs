@@ -2,18 +2,27 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { db, seedIfEmpty, tx } from './db.mjs';
+import { pool, initSchema, seedIfEmpty, all, one, ph, DATABASE_URL } from './db.mjs';
 import { HttpError, createTask, updateTask, deleteTask, setMeter } from './tasks.mjs';
 
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || '0.0.0.0';
 const DIST = path.resolve(import.meta.dirname, '../web/dist');
 
+try {
+  await initSchema();
+} catch (e) {
+  const where = new URL(DATABASE_URL);
+  console.error(`Cannot connect to PostgreSQL at ${where.host}${where.pathname}: ${e.message || e.code}`);
+  console.error('Start it with "npm run db:up", or set DATABASE_URL.');
+  process.exit(1);
+}
 if (process.argv.includes('--reseed')) {
-  console.log(seedIfEmpty({ force: true }) ? 'Database re-seeded from data/seed.json' : 'data/seed.json not found');
+  console.log(await seedIfEmpty({ force: true }) ? 'Database re-seeded from data/seed.json' : 'data/seed.json not found');
+  await pool.end();
   process.exit(0);
 }
-if (seedIfEmpty()) console.log('Seeded database from data/seed.json');
+if (await seedIfEmpty()) console.log('Seeded database from data/seed.json');
 
 const INV_FIELDS = ['name', 'area', 'part_no', 'qty', 'min_qty', 'unit', 'price', 'notes'];
 
@@ -32,12 +41,16 @@ function inventoryFields(body) {
   return out;
 }
 
-function state() {
+async function state() {
+  const [tasks, inventory, meters] = await Promise.all([
+    all(pool, 'SELECT * FROM tasks ORDER BY id'),
+    all(pool, 'SELECT * FROM inventory ORDER BY area, name'),
+    all(pool, 'SELECT key, value, updated_at FROM meters'),
+  ]);
   return {
-    tasks: db.prepare('SELECT * FROM tasks ORDER BY id').all(),
-    inventory: db.prepare('SELECT * FROM inventory ORDER BY area, name').all(),
-    meters: Object.fromEntries(db.prepare('SELECT key, value, updated_at FROM meters').all()
-      .map((m) => [m.key, { value: m.value, updated_at: m.updated_at }])),
+    tasks,
+    inventory,
+    meters: Object.fromEntries(meters.map((m) => [m.key, { value: m.value, updated_at: m.updated_at }])),
   };
 }
 
@@ -51,22 +64,22 @@ const routes = [
     const f = inventoryFields(body);
     if (!f.name) throw new HttpError(400, 'חסר שם פריט');
     const keys = Object.keys(f);
-    const r = db.prepare(`INSERT INTO inventory (${keys.join(',')}) VALUES (${keys.map(() => '?').join(',')})`)
-      .run(...keys.map((k) => f[k]));
-    return db.prepare('SELECT * FROM inventory WHERE id = ?').get(r.lastInsertRowid);
+    return one(pool, `INSERT INTO inventory (${keys.join(',')}) VALUES (${ph(keys.length)}) RETURNING *`,
+      Object.values(f));
   }],
-  ['PATCH', /^\/api\/inventory\/(\d+)$/, ([id], body) => tx(() => {
+  ['PATCH', /^\/api\/inventory\/(\d+)$/, async ([id], body) => {
     const f = inventoryFields(body);
     const keys = Object.keys(f);
-    if (keys.length) {
-      db.prepare(`UPDATE inventory SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`)
-        .run(...keys.map((k) => f[k]), Number(id));
-    }
-    const row = db.prepare('SELECT * FROM inventory WHERE id = ?').get(Number(id));
+    const row = keys.length
+      ? await one(pool, `UPDATE inventory SET ${keys.map((k, i) => `${k} = $${i + 1}`).join(', ')}
+          WHERE id = $${keys.length + 1} RETURNING *`, [...Object.values(f), Number(id)])
+      : await one(pool, 'SELECT * FROM inventory WHERE id = $1', [Number(id)]);
     if (!row) throw new HttpError(404, 'פריט לא נמצא');
     return row;
-  })],
-  ['DELETE', /^\/api\/inventory\/(\d+)$/, ([id]) => { db.prepare('DELETE FROM inventory WHERE id = ?').run(Number(id)); }],
+  }],
+  ['DELETE', /^\/api\/inventory\/(\d+)$/, async ([id]) => {
+    await pool.query('DELETE FROM inventory WHERE id = $1', [Number(id)]);
+  }],
 ];
 
 const MIME = {
@@ -113,7 +126,7 @@ const server = http.createServer(async (req, res) => {
     if (!route) throw new HttpError(404, 'Not found');
     const params = pathname.match(route[1]).slice(1);
     const body = ['POST', 'PATCH', 'PUT'].includes(req.method) ? await readBody(req) : {};
-    const result = route[2](params, body);
+    const result = await route[2](params, body);
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
     res.end(JSON.stringify(result ?? { ok: true }));
   } catch (e) {

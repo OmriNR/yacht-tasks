@@ -13,22 +13,27 @@ A small Jira-style task manager for the boat. Hebrew, right-to-left, and works o
 
 ## Run
 
-Requires Node 22.13+ (uses the built-in `node:sqlite`) and Python 3 for the Excel import.
+Requires Node 22.13+, PostgreSQL, and Python 3 for the Excel import.
 
 ```bash
 npm install
+npm run db:up      # starts PostgreSQL 17 in a container (podman or docker, see compose.yaml)
 npm run import -- "/path/to/Masa To Do List.xlsx" data/seed.json   # one-time: Excel -> seed file
 npm run build
 npm start          # http://localhost:3000; also prints the LAN address to open on a phone
 ```
 
-The database file is `data/yacht.db`. It is created and loaded from `data/seed.json` the first time the server starts.
-`npm run reseed` wipes the database and loads the seed again.
+The server connects to `DATABASE_URL` (default `postgres://yacht:yacht@localhost:5432/yacht`, which matches `compose.yaml`).
+The tables are created on startup, and loaded from `data/seed.json` if there are no tasks yet.
+`npm run reseed` wipes the tasks and inventory and loads the seed again.
+
+Moving from the old SQLite version: `npm run migrate:sqlite` copies `data/yacht.db` (or a path after `--`)
+into PostgreSQL. It replaces what is there and keeps the ids.
 
 Development (API on :3000, Vite with hot reload on :5173): `npm run dev`
 
 ## Layout
 
-- `server/`: zero-dependency Node HTTP server and SQLite (`tasks.mjs` holds the status, sub-task and recurrence rules)
+- `server/`: Node HTTP server and PostgreSQL (via `pg`) (`tasks.mjs` holds the status, sub-task and recurrence rules)
 - `web/`: React + Vite frontend
 - `scripts/import_xlsx.py`: converts the original spreadsheet (To Do List, תחזוקה, Inventory sheets)

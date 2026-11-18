@@ -6,9 +6,12 @@
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "build": "vite build",
-    "start": "node --disable-warning=ExperimentalWarning server/index.mjs",
+    "start": "node server/index.mjs",
+    "db:up": "podman compose up -d --wait || docker compose up -d --wait",
+    "db:down": "podman compose down || docker compose down",
     "import": "python3 scripts/import_xlsx.py",
-    "reseed": "node --disable-warning=ExperimentalWarning server/index.mjs --reseed",
+    "reseed": "node server/index.mjs --reseed",
+    "migrate:sqlite": "node --disable-warning=ExperimentalWarning scripts/sqlite_to_pg.mjs",
     "typecheck": "tsc --noEmit -p web"
   },
   "engines": {
@@ -22,6 +25,7 @@
     "vite": "^6.4.5"
   },
   "dependencies": {
+    "pg": "^8.23.1",
     "react": "^19.1.1",
     "react-dom": "^19.1.1"
   }
