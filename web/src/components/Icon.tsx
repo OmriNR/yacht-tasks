@@ -18,6 +18,8 @@ const PATHS: Record<string, string> = {
   back: 'M9 18l6-6-6-6',
   sub: 'M9 11l3 3 8-8M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9',
   filter: 'M3 5h18l-7 8v6l-4 2v-8z',
+  lock: 'M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4',
+  logout: 'M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9',
 };
 
 export function Icon({ name, size = 18 }: { name: string; size?: number }) {

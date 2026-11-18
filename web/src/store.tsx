@@ -1,5 +1,6 @@
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { api } from './api';
+import { api, AuthError } from './api';
+import Login from './components/Login';
 import type { AppState, Task } from './types';
 
 interface Store {
@@ -25,13 +26,19 @@ export function StoreProvider({ children, onOpenTask, onCloseTask }: {
   const [state, setState] = useState<AppState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
+  const [locked, setLocked] = useState(false);
 
   const reload = useCallback(async () => {
     try {
       setState(await api.state());
       setError(null);
+      setLocked(false);
     } catch (e) {
-      setError((e as Error).message);
+      if (e instanceof AuthError) setLocked(true);
+      else {
+        setError((e as Error).message);
+        setLocked(false);
+      }
     }
   }, []);
 
@@ -56,7 +63,7 @@ export function StoreProvider({ children, onOpenTask, onCloseTask }: {
       await reload();
       return r;
     } catch (e) {
-      toast((e as Error).message, 'error');
+      if (!(e instanceof AuthError)) toast((e as Error).message, 'error');
       await reload();
       return undefined;
     }
@@ -72,6 +79,8 @@ export function StoreProvider({ children, onOpenTask, onCloseTask }: {
   const value = useMemo<Store | null>(() => state && ({
     state, run, toast, areas, openTask: onOpenTask, closeTask: onCloseTask,
   }), [state, run, toast, areas, onOpenTask, onCloseTask]);
+
+  if (locked) return <Login onDone={reload} />;
 
   return (
     <>

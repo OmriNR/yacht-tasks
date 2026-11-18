@@ -8,7 +8,10 @@ export const DATABASE_URL = process.env.DATABASE_URL || 'postgres://yacht:yacht@
 // Return DATE columns as plain 'YYYY-MM-DD' strings (the frontend compares them as strings)
 pg.types.setTypeParser(pg.types.builtins.DATE, (v) => v);
 
-export const pool = new pg.Pool({ connectionString: DATABASE_URL });
+export const pool = new pg.Pool({ connectionString: DATABASE_URL, connectionTimeoutMillis: 15000 });
+// Hosted databases (e.g. Neon) close idle connections when they sleep. The pool drops the dead
+// connection by itself; without this listener the error would crash the server.
+pool.on('error', (e) => console.warn('Idle database connection closed:', e.message));
 
 /** Run a query on a pool or client and return all rows. */
 export const all = async (c, sql, params = []) => (await c.query(sql, params)).rows;

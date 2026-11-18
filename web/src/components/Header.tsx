@@ -29,6 +29,10 @@ export default function Header({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => 
         <MeterChip icon="gauge" label="שעות מנוע" unit={HOURS} value={m.engine_hours.value} onClick={() => setEditing('engine_hours')} />
         <MeterChip icon="wave" label="מיילים ימיים" unit={NM} value={m.nm.value} onClick={() => setEditing('nm')} />
       </div>
+      <button className="icon-btn logout-btn" title="התנתקות" aria-label="התנתקות"
+        onClick={async () => { if (confirm('להתנתק?')) { await api.logout().catch(() => {}); location.reload(); } }}>
+        <Icon name="logout" size={18} />
+      </button>
       {editing && <MeterDialog meterKey={editing} onClose={() => setEditing(null)} />}
     </header>
   );

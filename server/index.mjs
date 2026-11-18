@@ -4,10 +4,19 @@ import path from 'node:path';
 import os from 'node:os';
 import { pool, initSchema, seedIfEmpty, all, one, ph, DATABASE_URL } from './db.mjs';
 import { HttpError, createTask, updateTask, deleteTask, setMeter } from './tasks.mjs';
+import { AUTH_ENABLED, isAuthed, login, logoutHeaders } from './auth.mjs';
 
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || '0.0.0.0';
 const DIST = path.resolve(import.meta.dirname, '../web/dist');
+
+if (!AUTH_ENABLED) {
+  if (process.env.RENDER || process.env.NODE_ENV === 'production') {
+    console.error('APP_PASSWORD is not set. Refusing to start a public server without a password.');
+    process.exit(1);
+  }
+  console.warn('APP_PASSWORD is not set: the app is open to anyone who can reach it.');
+}
 
 try {
   await initSchema();
@@ -120,20 +129,28 @@ function readBody(req) {
 
 const server = http.createServer(async (req, res) => {
   const { pathname } = new URL(req.url, 'http://x');
+  const json = (status, data, headers = {}) => {
+    res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', ...headers });
+    res.end(JSON.stringify(data));
+  };
+  // Health check for the host; deliberately doesn't touch the database so it can sleep
+  if (pathname === '/healthz') return json(200, { ok: true });
   if (!pathname.startsWith('/api/')) return serveStatic(req, res);
   try {
+    if (pathname === '/api/login' && req.method === 'POST') {
+      return json(...login(req, (await readBody(req)).password));
+    }
+    if (pathname === '/api/logout' && req.method === 'POST') return json(200, { ok: true }, logoutHeaders(req));
+    if (!isAuthed(req)) throw new HttpError(401, 'נדרשת התחברות');
     const route = routes.find(([m, re]) => m === req.method && re.test(pathname));
     if (!route) throw new HttpError(404, 'Not found');
     const params = pathname.match(route[1]).slice(1);
     const body = ['POST', 'PATCH', 'PUT'].includes(req.method) ? await readBody(req) : {};
-    const result = await route[2](params, body);
-    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-    res.end(JSON.stringify(result ?? { ok: true }));
+    json(200, (await route[2](params, body)) ?? { ok: true });
   } catch (e) {
     const status = e instanceof HttpError ? e.status : 500;
     if (status === 500) console.error(e);
-    res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
-    res.end(JSON.stringify({ error: e.message }));
+    json(status, { error: status === 500 ? 'שגיאת שרת' : e.message });
   }
 });
 

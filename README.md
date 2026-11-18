@@ -32,6 +32,30 @@ into PostgreSQL. It replaces what is there and keeps the ids.
 
 Development (API on :3000, Vite with hot reload on :5173): `npm run dev`
 
+### Password
+
+Set `APP_PASSWORD` to require a password. A login lasts a year on each device; changing the password logs
+everyone out. Without it the app is open (fine on your own network), and the server refuses to start on Render
+or with `NODE_ENV=production`.
+
+## Deploy (free): Render + Neon
+
+The app runs on Render's free plan and the database on Neon's free plan. A free Render app sleeps after
+15 minutes without visits, so the first visit after that takes about a minute to load.
+
+1. **Database.** Create a free project at [neon.com](https://neon.com) (region: AWS Frankfurt).
+   Copy the connection string and change `sslmode=require` to `sslmode=verify-full`.
+2. **Copy your data to Neon** (local Postgres running, Neon still empty):
+   ```bash
+   podman exec yacht-tasks_db_1 sh -c 'pg_dump -U yacht --no-owner --no-privileges yacht | psql "$0"' \
+     'postgresql://...neon connection string...'
+   ```
+3. **App.** In Render: *New → Blueprint*, pick this GitHub repo. It reads `render.yaml` and asks for
+   `DATABASE_URL` (the Neon string) and `APP_PASSWORD` (pick a strong one).
+4. Open the `https://yacht-tasks-….onrender.com` URL on your phone and add it to the home screen.
+
+Every push to `master` redeploys.
+
 ## Layout
 
 - `server/`: Node HTTP server and PostgreSQL (via `pg`) (`tasks.mjs` holds the status, sub-task and recurrence rules)
