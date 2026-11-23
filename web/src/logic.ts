@@ -1,4 +1,4 @@
-import { EVENT_LABEL, HOURS, Meters, NM, Task, UNIT_LABEL } from './types';
+import { Currency, CURRENCY_SYMBOL, EVENT_LABEL, HOURS, Meters, NM, Settings, Task, UNIT_LABEL } from './types';
 
 export const isRecurring = (t: Task) => !!((t.rec_every && t.rec_unit) || t.rec_hours || t.rec_nm || t.rec_event);
 
@@ -20,6 +20,15 @@ export function formatDate(iso: string | null) {
 }
 
 export const fmtNum = (n: number) => n.toLocaleString('he-IL', { maximumFractionDigits: 1 });
+
+export const fmtMoney = (n: number, cur: Currency = 'ILS') =>
+  `${CURRENCY_SYMBOL[cur]}${n.toLocaleString('he-IL', { maximumFractionDigits: 2 })}`;
+
+/** Convert an amount to the given currency using the stored euro rate. */
+export function convert(n: number, from: Currency, to: Currency, s: Settings) {
+  if (from === to) return n;
+  return from === 'EUR' ? n * s.eur_rate : n / s.eur_rate;
+}
 
 export function recurrenceLabel(t: Task) {
   if (t.rec_event) return EVENT_LABEL[t.rec_event];

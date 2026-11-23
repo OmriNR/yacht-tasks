@@ -2,8 +2,8 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { pool, initSchema, seedIfEmpty, all, one, ph, DATABASE_URL } from './db.mjs';
-import { HttpError, createTask, updateTask, deleteTask, setMeter } from './tasks.mjs';
+import { pool, initSchema, seedIfEmpty, tx, all, one, ph, DATABASE_URL } from './db.mjs';
+import { HttpError, createTask, updateTask, deleteTask, setMeter, setSetting, fillMissingDue } from './tasks.mjs';
 import { AUTH_ENABLED, isAuthed, login, logoutHeaders } from './auth.mjs';
 
 const PORT = Number(process.env.PORT || 3000);
@@ -32,6 +32,8 @@ if (process.argv.includes('--reseed')) {
   process.exit(0);
 }
 if (await seedIfEmpty()) console.log('Seeded database from data/seed.json');
+// Fix up tasks that were left without a next due point by older versions
+await tx((c) => fillMissingDue(c));
 
 const INV_FIELDS = ['name', 'area', 'part_no', 'qty', 'min_qty', 'unit', 'price', 'notes'];
 
@@ -51,15 +53,18 @@ function inventoryFields(body) {
 }
 
 async function state() {
-  const [tasks, inventory, meters] = await Promise.all([
+  const [tasks, inventory, meters, settings] = await Promise.all([
     all(pool, 'SELECT * FROM tasks ORDER BY id'),
     all(pool, 'SELECT * FROM inventory ORDER BY area, name'),
     all(pool, 'SELECT key, value, updated_at FROM meters'),
+    all(pool, 'SELECT key, value FROM settings'),
   ]);
+  const setting = (k) => settings.find((s) => s.key === k)?.value;
   return {
     tasks,
     inventory,
     meters: Object.fromEntries(meters.map((m) => [m.key, { value: m.value, updated_at: m.updated_at }])),
+    settings: { eur_rate: Number(setting('eur_rate')) || 3.8 },
   };
 }
 
@@ -69,6 +74,7 @@ const routes = [
   ['PATCH', /^\/api\/tasks\/(\d+)$/, ([id], body) => updateTask(Number(id), body)],
   ['DELETE', /^\/api\/tasks\/(\d+)$/, ([id]) => deleteTask(Number(id))],
   ['PUT', /^\/api\/meters\/(\w+)$/, ([key], body) => setMeter(key, body.value)],
+  ['PUT', /^\/api\/settings\/(\w+)$/, ([key], body) => setSetting(key, body.value)],
   ['POST', /^\/api\/inventory$/, (_, body) => {
     const f = inventoryFields(body);
     if (!f.name) throw new HttpError(400, 'חסר שם פריט');

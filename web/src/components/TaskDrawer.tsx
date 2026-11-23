@@ -1,15 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from '../store';
 import {
-  CURRENCY, EVENT_LABEL, HOURS, NM, PRIORITIES, RecEvent, RecUnit, STATUSES, Status, Task, TYPES, UNIT_LABEL,
+  Currency, CURRENCY_SYMBOL, EVENT_LABEL, HOURS, NM, PRIORITIES, RecEvent, RecUnit, STATUSES, Status, Task, TYPES, UNIT_LABEL,
 } from '../types';
-import { fmtNum, formatDate, isRecurring, todayIso } from '../logic';
+import { fmtMoney, fmtNum, formatDate, isRecurring, todayIso } from '../logic';
 import { api } from '../api';
 import { Icon } from './Icon';
 import { DueBadge } from './TaskCard';
 
 type Draft = Partial<Task>;
-const NEW_DEFAULTS: Draft = { title: '', status: 'new', priority: 3, type: 'שפצור', area: 'כללי', description: '' };
+const NEW_DEFAULTS: Draft = { title: '', status: 'new', priority: 3, type: 'שפצור', area: 'כללי', description: '', currency: 'ILS' };
+
+/** When a new recurring task was last done; the first due point is counted from it. */
+interface LastDone { date: string; hours: number | null; nm: number | null }
 
 /** Text input that keeps its own value while typing and only saves when it loses focus. */
 function EditText({ value, onCommit, multiline, ...rest }: {
@@ -36,11 +39,17 @@ function EditNum({ value, onCommit, ...rest }: { value: number | null | undefine
   );
 }
 
+/** Same rule as the server: adding months keeps the day, clamped to the end of a shorter month. */
 function addInterval(iso: string, n: number, unit: RecUnit) {
   const d = new Date(`${iso}T12:00:00`);
   if (unit === 'days') d.setDate(d.getDate() + n);
   else if (unit === 'weeks') d.setDate(d.getDate() + 7 * n);
-  else d.setMonth(d.getMonth() + (unit === 'years' ? 12 * n : n));
+  else {
+    const day = d.getDate();
+    d.setDate(1);
+    d.setMonth(d.getMonth() + (unit === 'years' ? 12 * n : n));
+    d.setDate(Math.min(day, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()));
+  }
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
@@ -52,6 +61,7 @@ export default function TaskDrawer({ id, preset }: { id: number | 'new'; preset?
   const [draftSubs, setDraftSubs] = useState<string[]>([]);
   const [prioTouched, setPrioTouched] = useState(!!preset?.priority);
   const [newSub, setNewSub] = useState('');
+  const [last, setLast] = useState<LastDone>({ date: '', hours: null, nm: null });
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -100,12 +110,15 @@ export default function TaskDrawer({ id, preset }: { id: number | 'new'; preset?
     if (!draft.title?.trim()) { toast('צריך לתת שם למשימה', 'error'); return; }
     setSaving(true);
     const body = { ...draft };
-    // A new recurring task counts from today unless a first due point was given
-    if (body.rec_every && body.rec_unit && !body.due_date) body.due_date = addInterval(todayIso(), body.rec_every, body.rec_unit);
-    const hours = state.meters.engine_hours.value;
-    if (body.rec_hours && body.due_hours == null && hours != null) body.due_hours = hours + body.rec_hours;
-    const nm = state.meters.nm.value;
-    if (body.rec_nm && body.due_nm == null && nm != null) body.due_nm = nm + body.rec_nm;
+    if (body.rec_every || body.rec_hours || body.rec_nm) {
+      if (last.date && last.date > todayIso()) { toast('תאריך הביצוע האחרון לא יכול להיות בעתיד', 'error'); setSaving(false); return; }
+      // The first due point counts from when it was last done; if that's unknown, from now
+      if (body.rec_every && body.rec_unit) body.due_date = addInterval(last.date || todayIso(), body.rec_every, body.rec_unit);
+      const hours = last.hours ?? state.meters.engine_hours.value;
+      if (body.rec_hours && hours != null) body.due_hours = hours + body.rec_hours;
+      const nm = last.nm ?? state.meters.nm.value;
+      if (body.rec_nm && nm != null) body.due_nm = nm + body.rec_nm;
+    }
     const created = await run(async () => {
       const task = await api.createTask(body);
       for (const s of draftSubs) await api.createTask({ title: s, parent_id: task.id });
@@ -206,8 +219,13 @@ export default function TaskDrawer({ id, preset }: { id: number | 'new'; preset?
               </label>
             )}
             <label className="field">
-              <span>עלות ({CURRENCY})</span>
-              <EditNum value={t.cost} onCommit={(v) => patch({ cost: v })} placeholder="—" />
+              <span>עלות</span>
+              <div className="cost-input">
+                <EditNum value={t.cost} onCommit={(v) => patch({ cost: v })} placeholder="—" />
+                <select value={t.currency || 'ILS'} aria-label="מטבע" onChange={(e) => patch({ currency: e.target.value as Currency })}>
+                  {(Object.keys(CURRENCY_SYMBOL) as Currency[]).map((c) => <option key={c} value={c}>{CURRENCY_SYMBOL[c]}</option>)}
+                </select>
+              </div>
             </label>
             {recMode === 'none' && !parent && (
               <label className="field">
@@ -288,7 +306,31 @@ export default function TaskDrawer({ id, preset }: { id: number | 'new'; preset?
                     <EditNum value={t.rec_nm} placeholder="—" onCommit={(v) => patch({ rec_nm: v })} />
                     <span>מיילים ימיים</span>
                   </div>
-                  <h5>{isNew ? 'מועד ראשון' : 'המועד הבא'} <span className="muted small">{isNew && '(ריק = נספר מהיום)'}</span></h5>
+                  {isNew ? (
+                    <>
+                      <h5>בוצע לאחרונה <span className="muted small">(ריק = נספר מהיום / מהקריאה הנוכחית)</span></h5>
+                      <div className="form-grid">
+                        {!!t.rec_every && (
+                          <label className="field"><span>תאריך</span>
+                            <input type="date" max={todayIso()} value={last.date} onChange={(e) => setLast({ ...last, date: e.target.value })} />
+                          </label>
+                        )}
+                        {!!t.rec_hours && (
+                          <label className="field"><span>בשעות מנוע</span>
+                            <EditNum value={last.hours} placeholder={state.meters.engine_hours.value != null ? fmtNum(state.meters.engine_hours.value) : '—'}
+                              onCommit={(v) => setLast((l) => ({ ...l, hours: v }))} />
+                          </label>
+                        )}
+                        {!!t.rec_nm && (
+                          <label className="field"><span>במיילים</span>
+                            <EditNum value={last.nm} placeholder={state.meters.nm.value != null ? fmtNum(state.meters.nm.value) : '—'}
+                              onCommit={(v) => setLast((l) => ({ ...l, nm: v }))} />
+                          </label>
+                        )}
+                      </div>
+                    </>
+                  ) : (<>
+                  <h5>המועד הבא</h5>
                   <div className="form-grid">
                     {t.rec_every && (
                       <label className="field"><span>תאריך</span>
@@ -308,6 +350,7 @@ export default function TaskDrawer({ id, preset }: { id: number | 'new'; preset?
                       </label>
                     )}
                   </div>
+                  </>)}
                 </>
               )}
               {recMode !== 'none' && <p className="muted small hint">כשמסמנים כהושלם, נוצרת אוטומטית המשימה הבאה (כולל תתי-המשימות).</p>}
@@ -323,7 +366,7 @@ export default function TaskDrawer({ id, preset }: { id: number | 'new'; preset?
                     <span>{formatDate(h.completed_at)}</span>
                     {h.done_hours != null && <span className="muted">{fmtNum(h.done_hours)} {HOURS}</span>}
                     {h.done_nm != null && <span className="muted">{fmtNum(h.done_nm)} {NM}</span>}
-                    {h.cost != null && <span className="muted">{CURRENCY}{h.cost}</span>}
+                    {h.cost != null && <span className="muted">{fmtMoney(h.cost, h.currency)}</span>}
                   </li>
                 ))}
               </ul>

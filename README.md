@@ -10,6 +10,9 @@ A small Jira-style task manager for the boat. Hebrew, right-to-left, and works o
   When you complete one, the next occurrence is created with its sub-tasks reset.
 - **Maintenance tab**: repeating tasks grouped as overdue / due soon / planned, with the latest engine-hours and miles readings.
 - **Inventory tab**: spare parts with part numbers, quantities and minimum-stock warnings.
+- **Reports tab**: spending per month or year, filterable by date range, area, type and status, with a
+  per-area breakdown and the largest expenses. Costs are entered in ₪ or €; totals are converted with an
+  editable euro rate.
 
 ## Run
 

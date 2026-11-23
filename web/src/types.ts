@@ -1,6 +1,7 @@
 export type Status = 'new' | 'in_progress' | 'done';
 export type RecUnit = 'days' | 'weeks' | 'months' | 'years';
 export type RecEvent = 'haulout' | 'presail' | 'asneeded';
+export type Currency = 'ILS' | 'EUR';
 
 export interface Task {
   id: number;
@@ -21,6 +22,7 @@ export interface Task {
   rec_nm: number | null;
   rec_event: RecEvent | null;
   cost: number | null;
+  currency: Currency;
   created_at: string;
   updated_at: string;
   completed_at: string | null;
@@ -43,10 +45,16 @@ export interface InventoryItem {
 export type MeterKey = 'engine_hours' | 'nm';
 export type Meters = Record<MeterKey, { value: number | null; updated_at: string | null }>;
 
+export interface Settings {
+  /** Shekels per euro, used to add up costs in different currencies */
+  eur_rate: number;
+}
+
 export interface AppState {
   tasks: Task[];
   inventory: InventoryItem[];
   meters: Meters;
+  settings: Settings;
 }
 
 export const STATUSES: { key: Status; label: string }[] = [
@@ -89,4 +97,6 @@ export const EVENT_LABEL: Record<RecEvent, string> = {
 
 export const HOURS = 'ש״מ';
 export const NM = 'מ״י';
-export const CURRENCY = '€';
+export const CURRENCY_SYMBOL: Record<Currency, string> = { ILS: '₪', EUR: '€' };
+/** Inventory prices are kept in euros */
+export const INVENTORY_CURRENCY = CURRENCY_SYMBOL.EUR;

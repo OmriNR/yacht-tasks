@@ -1,6 +1,6 @@
 import { useStore } from '../store';
-import { Task, PRIORITY_LABEL, CURRENCY } from '../types';
-import { dueInfo, formatDate, isRecurring, recurrenceLabel } from '../logic';
+import { Task, PRIORITY_LABEL } from '../types';
+import { dueInfo, fmtMoney, formatDate, isRecurring, recurrenceLabel } from '../logic';
 import { api } from '../api';
 import { Icon } from './Icon';
 
@@ -67,7 +67,7 @@ export default function TaskCard({ task, subs, draggable }: { task: Task; subs: 
         {task.status === 'done'
           ? task.completed_at && <span className="muted small">{formatDate(task.completed_at)}</span>
           : <DueBadge task={task} />}
-        {task.cost != null && <span className="muted small">{CURRENCY}{task.cost.toLocaleString()}</span>}
+        {task.cost != null && <span className="muted small">{fmtMoney(task.cost, task.currency)}</span>}
       </div>
     </article>
   );

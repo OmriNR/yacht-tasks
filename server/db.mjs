@@ -73,6 +73,20 @@ CREATE TABLE IF NOT EXISTS meter_log (
   at    TIMESTAMPTZ NOT NULL
 );
 INSERT INTO meters (key, value) VALUES ('engine_hours', NULL), ('nm', NULL) ON CONFLICT DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS settings (
+  key   TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+INSERT INTO settings (key, value) VALUES ('eur_rate', '3.8') ON CONFLICT DO NOTHING;
+
+-- Costs can be in shekels or euros. Costs entered before this column existed were in euros.
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS currency TEXT;
+UPDATE tasks SET currency = 'EUR' WHERE currency IS NULL;
+ALTER TABLE tasks ALTER COLUMN currency SET DEFAULT 'ILS', ALTER COLUMN currency SET NOT NULL;
+DO $$ BEGIN
+  ALTER TABLE tasks ADD CONSTRAINT tasks_currency_check CHECK (currency IN ('ILS','EUR'));
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 `;
 
 export async function initSchema() {
@@ -108,11 +122,12 @@ export async function seedIfEmpty({ force = false } = {}) {
   await tx(async (c) => {
     if (force) await c.query('TRUNCATE tasks, inventory RESTART IDENTITY');
     const cols = ['title', 'description', 'area', 'type', 'priority', 'status', 'series_id', 'due_date',
-      'rec_every', 'rec_unit', 'rec_hours', 'rec_nm', 'rec_event', 'cost', 'completed_at'];
+      'rec_every', 'rec_unit', 'rec_hours', 'rec_nm', 'rec_event', 'cost', 'currency', 'completed_at'];
     const sql = `INSERT INTO tasks (${cols.join(',')}, created_at, updated_at) VALUES (${ph(cols.length + 2)})`;
     for (const t of seed.tasks) {
       const created = t.completed_at ? `${t.completed_at}T12:00:00.000Z` : now;
-      await c.query(sql, [...cols.map((k) => t[k] ?? null), created, now]);
+      // The spreadsheet's costs are in euros
+      await c.query(sql, [...cols.map((k) => t[k] ?? (k === 'currency' ? 'EUR' : null)), created, now]);
     }
     for (const i of seed.inventory || []) {
       await c.query(`INSERT INTO inventory (name, area, part_no, qty, unit, price, notes) VALUES (${ph(7)})`,

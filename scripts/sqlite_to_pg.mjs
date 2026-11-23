@@ -25,7 +25,8 @@ await tx(async (c) => {
     console.log(`${table}: ${list.length} rows`);
   };
   // Parents have lower ids than their sub-tasks, so id order satisfies the foreign key
-  await copy('tasks', rows('tasks'));
+  // The SQLite version had no currency column; its costs were in euros
+  await copy('tasks', rows('tasks').map((r) => ({ currency: 'EUR', ...r })));
   await copy('inventory', rows('inventory'));
   await copy('meter_log', rows('meter_log'));
   for (const m of rows('meters', 'key')) {

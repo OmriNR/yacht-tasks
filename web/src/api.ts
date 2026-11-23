@@ -23,6 +23,7 @@ export const api = {
   updateTask: (id: number, patch: Partial<Task>) => req<Task>('PATCH', `/api/tasks/${id}`, patch),
   deleteTask: (id: number) => req('DELETE', `/api/tasks/${id}`),
   setMeter: (key: MeterKey, value: number) => req('PUT', `/api/meters/${key}`, { value }),
+  setSetting: (key: 'eur_rate', value: number) => req('PUT', `/api/settings/${key}`, { value }),
   createItem: (i: Partial<InventoryItem>) => req<InventoryItem>('POST', '/api/inventory', i),
   updateItem: (id: number, patch: Partial<InventoryItem>) => req<InventoryItem>('PATCH', `/api/inventory/${id}`, patch),
   deleteItem: (id: number) => req('DELETE', `/api/inventory/${id}`),

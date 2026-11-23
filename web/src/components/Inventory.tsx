@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useStore } from '../store';
-import { CURRENCY, InventoryItem } from '../types';
+import { INVENTORY_CURRENCY, InventoryItem } from '../types';
 import { api } from '../api';
 import { searchMatch, fmtNum } from '../logic';
 import { Icon } from './Icon';
@@ -45,7 +45,7 @@ export default function Inventory() {
                     <h4>{i.name}</h4>
                     <div className="card-meta">
                       {i.part_no && <span className="mono small">{i.part_no}</span>}
-                      {i.price != null && <span className="muted small">{CURRENCY}{i.price}</span>}
+                      {i.price != null && <span className="muted small">{INVENTORY_CURRENCY}{i.price}</span>}
                       {i.notes && <span className="muted small ellipsis">{i.notes}</span>}
                     </div>
                   </div>
@@ -92,7 +92,7 @@ function ItemDialog({ item, onClose }: { item: Partial<InventoryItem>; onClose: 
         <label className="field"><span>כמות</span><input type="number" inputMode="decimal" value={f.qty ?? ''} onChange={set('qty')} /></label>
         <label className="field"><span>יחידה</span><input placeholder="ליטר, יח׳…" value={f.unit ?? ''} onChange={set('unit')} /></label>
         <label className="field"><span>מינימום במלאי</span><input type="number" inputMode="decimal" value={f.min_qty ?? ''} onChange={set('min_qty')} /></label>
-        <label className="field"><span>מחיר ({CURRENCY})</span><input type="number" inputMode="decimal" value={f.price ?? ''} onChange={set('price')} /></label>
+        <label className="field"><span>מחיר ({INVENTORY_CURRENCY})</span><input type="number" inputMode="decimal" value={f.price ?? ''} onChange={set('price')} /></label>
         <label className="field full"><span>הערות</span><textarea rows={2} value={f.notes ?? ''} onChange={set('notes')} /></label>
       </div>
       <datalist id="areas-list">{areas.map((a) => <option key={a} value={a} />)}</datalist>

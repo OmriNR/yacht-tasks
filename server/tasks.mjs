@@ -8,7 +8,7 @@ export class HttpError extends Error {
 }
 
 const EDITABLE = ['title', 'description', 'area', 'type', 'priority', 'status', 'due_date', 'due_hours', 'due_nm',
-  'rec_every', 'rec_unit', 'rec_hours', 'rec_nm', 'rec_event', 'cost', 'completed_at', 'parent_id'];
+  'rec_every', 'rec_unit', 'rec_hours', 'rec_nm', 'rec_event', 'cost', 'currency', 'completed_at', 'parent_id'];
 
 const nowIso = () => new Date().toISOString();
 const today = () => {
@@ -51,6 +51,7 @@ function sanitize(patch) {
   if ('title' in out && !String(out.title || '').trim()) throw new HttpError(400, 'חסרה כותרת למשימה');
   if ('status' in out && !['new', 'in_progress', 'done'].includes(out.status)) throw new HttpError(400, 'סטטוס לא חוקי');
   if ('description' in out && out.description == null) out.description = '';
+  if ('currency' in out && !['ILS', 'EUR'].includes(out.currency)) throw new HttpError(400, 'מטבע לא חוקי');
   return out;
 }
 
@@ -91,6 +92,34 @@ async function spawnNext(c, task) {
     [newId, s.title, s.description, s.area, s.type, s.priority, now, now]);
   }
   return newId;
+}
+
+/**
+ * Give open usage-based recurring tasks a next due point when one is missing: e.g. engine hours were added
+ * to an existing task, or the task was created before the meter had a reading. Counts from the last
+ * completion in the series when known, otherwise from the current meter reading.
+ * (Date-based tasks without a date are left alone: they show as "not done yet".)
+ */
+export async function fillMissingDue(c, onlyId = null) {
+  const hours = await meter(c, 'engine_hours');
+  const nm = await meter(c, 'nm');
+  const tasks = await all(c, `SELECT * FROM tasks WHERE parent_id IS NULL AND status != 'done' AND rec_event IS NULL
+    AND ((rec_hours IS NOT NULL AND due_hours IS NULL) OR (rec_nm IS NOT NULL AND due_nm IS NULL))
+    ${onlyId ? 'AND id = $1' : ''}`, onlyId ? [onlyId] : []);
+  for (const t of tasks) {
+    const last = t.series_id ? await one(c, `SELECT done_hours, done_nm FROM tasks
+      WHERE series_id = $1 AND status = 'done' ORDER BY completed_at DESC NULLS LAST, id DESC LIMIT 1`, [t.series_id]) : null;
+    const fields = {};
+    if (t.rec_hours && t.due_hours == null) {
+      const base = last?.done_hours ?? hours;
+      if (base != null) fields.due_hours = base + t.rec_hours;
+    }
+    if (t.rec_nm && t.due_nm == null) {
+      const base = last?.done_nm ?? nm;
+      if (base != null) fields.due_nm = base + t.rec_nm;
+    }
+    if (Object.keys(fields).length) await writeRow(c, t.id, fields);
+  }
 }
 
 /** Apply a status change with all its side effects (completion stamps, recurrence, parent roll-up). */
@@ -149,6 +178,7 @@ export function createTask(body) {
       [...Object.values(fields), 'new', now, now]);
     if (status !== 'new') await setStatus(c, id, status);
     else if (fields.parent_id) await rollUp(c, fields.parent_id);
+    await fillMissingDue(c, id);
     return getTask(c, id);
   });
 }
@@ -165,6 +195,8 @@ export function updateTask(id, body) {
     if (status && status !== task.status) await setStatus(c, id, status);
     // Keep sub-tasks' area in sync with the parent
     if (fields.area) await c.query('UPDATE tasks SET area = $1 WHERE parent_id = $2', [fields.area, id]);
+    // Covers the edited task and, after a completion, the next occurrence it spawned
+    await fillMissingDue(c);
     return getTask(c, id);
   });
 }
@@ -186,5 +218,13 @@ export async function setMeter(key, value) {
   await tx(async (c) => {
     await c.query('UPDATE meters SET value = $1, updated_at = $2 WHERE key = $3', [v, now, key]);
     await c.query('INSERT INTO meter_log (key, value, at) VALUES ($1, $2, $3)', [key, v, now]);
+    await fillMissingDue(c);
   });
+}
+
+export async function setSetting(key, value) {
+  if (key !== 'eur_rate') throw new HttpError(400, 'הגדרה לא מוכרת');
+  const v = Number(value);
+  if (!Number.isFinite(v) || v <= 0) throw new HttpError(400, 'ערך לא חוקי');
+  await tx((c) => c.query('UPDATE settings SET value = $1 WHERE key = $2', [String(v), key]));
 }

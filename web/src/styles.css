@@ -97,7 +97,7 @@ h3, h4, h5 { margin: 0; }
 
 .bottom-nav {
   position: fixed; bottom: 0; inset-inline: 0; z-index: 20; height: calc(var(--nav-h) + env(safe-area-inset-bottom));
-  display: grid; grid-template-columns: repeat(4, 1fr); background: var(--surface); border-top: 1px solid var(--border);
+  display: grid; grid-template-columns: repeat(5, 1fr); background: var(--surface); border-top: 1px solid var(--border);
   padding-bottom: env(safe-area-inset-bottom);
 }
 .bottom-nav button {
@@ -401,3 +401,67 @@ button.list-row:hover { background: var(--surface-2); }
 .login-error { color: var(--danger); font-size: 0.85rem; margin: 0; }
 .logout-btn { color: rgba(255,255,255,.7); flex-shrink: 0; }
 .logout-btn:hover { background: rgba(255,255,255,.1); color: #fff; }
+
+/* ---------- cost input ---------- */
+.cost-input { display: flex; gap: 6px; }
+.cost-input input { flex: 1; min-width: 0; }
+.cost-input select { width: 58px; flex: none; padding-inline: 6px; }
+
+/* ---------- reports ---------- */
+.reports { max-width: 1000px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+.reports .filters { margin-bottom: 0; }
+.date-filter { width: auto; }
+.segmented.mini { display: inline-flex; padding: 2px; border-radius: 10px; }
+.segmented.mini button { padding: 5px 12px; }
+.segmented.mini button.active { background: var(--accent); }
+.stat-row { display: flex; gap: 10px; flex-wrap: wrap; }
+.stat {
+  display: flex; flex-direction: column; gap: 2px; padding: 12px 16px; min-width: 180px; text-align: start;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow);
+}
+.stat b { font-size: 1.6rem; font-variant-numeric: tabular-nums; }
+.stat.rate { cursor: pointer; }
+.stat.rate b { font-size: 1.1rem; }
+.stat.rate:hover { border-color: var(--accent); }
+.panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); padding: 14px 16px; }
+.panel h3 { margin: 0 0 10px; font-size: 1rem; }
+.chart { position: relative; direction: ltr; }
+.chart svg { display: block; }
+.chart .grid { stroke: var(--border); stroke-width: 1; }
+.chart .axis { stroke: var(--muted); stroke-width: 1; opacity: .6; }
+.chart .tick { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.chart .bar-mark { fill: var(--accent); transition: opacity .1s; }
+.chart svg:hover .bar-mark { opacity: .55; }
+.chart svg:hover .bar-mark.hot { opacity: 1; }
+.chart-tip {
+  position: absolute; transform: translate(-50%, -100%); pointer-events: none; direction: rtl;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--shadow-lg);
+  padding: 6px 10px; display: flex; flex-direction: column; align-items: center; white-space: nowrap; font-size: .82rem;
+}
+.chart-tip b { font-size: .95rem; font-variant-numeric: tabular-nums; }
+.chart-tip span { color: var(--muted); }
+.hbars { display: flex; flex-direction: column; gap: 4px; }
+.hbar {
+  display: grid; grid-template-columns: minmax(80px, 140px) 1fr auto; gap: 10px; align-items: center;
+  border: 0; background: none; padding: 5px 6px; border-radius: 8px; text-align: start; color: var(--text);
+}
+.hbar:hover, .hbar.on { background: var(--surface-2); }
+.hbar.on .hbar-label { color: var(--accent); font-weight: 700; }
+.hbar-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .9rem; }
+.hbar-track { height: 10px; }
+.hbar-track i { display: block; height: 100%; background: var(--accent); border-radius: 4px 2px 2px 4px; /* rounded data end (left, in RTL) */ }
+.hbar-val { font-variant-numeric: tabular-nums; font-size: .88rem; font-weight: 600; min-width: 70px; text-align: end; }
+.cost-table { display: flex; flex-direction: column; }
+.cost-row {
+  display: grid; grid-template-columns: 1fr auto auto auto; gap: 12px; align-items: center; text-align: start;
+  border: 0; border-bottom: 1px solid var(--border); background: none; padding: 9px 4px; color: var(--text);
+}
+.cost-row:last-child { border-bottom: 0; }
+.cost-row:hover { background: var(--surface-2); }
+.cost-row .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cost-row .amount { font-weight: 700; font-variant-numeric: tabular-nums; text-align: end; }
+@media (max-width: 600px) {
+  .cost-row { grid-template-columns: 1fr auto; }
+  .cost-row > :nth-child(2), .cost-row > :nth-child(3) { display: none; }
+  .hbar { grid-template-columns: 90px 1fr auto; }
+}

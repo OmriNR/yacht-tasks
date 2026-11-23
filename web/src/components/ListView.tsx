@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useStore } from '../store';
-import { CURRENCY, STATUSES, STATUS_LABEL, Task } from '../types';
-import { formatDate, isRecurring, sortTasks } from '../logic';
+import { STATUSES, STATUS_LABEL, Task } from '../types';
+import { convert, fmtMoney, formatDate, isRecurring, sortTasks } from '../logic';
 import Filters, { applyFilter, emptyFilter, FilterValue } from './Filters';
 import { DueBadge, PriorityBadge, SubProgress } from './TaskCard';
 import { usePersisted } from './Board';
@@ -30,11 +30,15 @@ export default function ListView() {
       case 'priority': return sortTasks(r, state.meters);
       case 'recent': return r.sort((a, b) => (b.completed_at || b.updated_at).localeCompare(a.completed_at || a.updated_at));
       case 'area': return r.sort((a, b) => a.area.localeCompare(b.area, 'he') || a.priority - b.priority);
-      case 'cost': return r.sort((a, b) => (b.cost ?? -1) - (a.cost ?? -1));
+      case 'cost': {
+        const ils = (t: Task) => (t.cost == null ? -1 : convert(t.cost, t.currency, 'ILS', state.settings));
+        return r.sort((a, b) => ils(b) - ils(a));
+      }
     }
   }, [state, filter, prefs]);
 
-  const totalCost = rows.reduce((s, t) => s + (t.cost || 0), 0);
+  const totalCost = rows.reduce((s, t) => s + (t.cost ? convert(t.cost, t.currency, 'ILS', state.settings) : 0), 0);
+  const mixed = new Set(rows.filter((t) => t.cost).map((t) => t.currency)).size > 1;
 
   return (
     <div className="list-wrap">
@@ -53,7 +57,7 @@ export default function ListView() {
         </select>
       </Filters>
       <div className="list-summary muted small">
-        {rows.length} משימות{totalCost > 0 && <> · סה״כ עלות {CURRENCY}{totalCost.toLocaleString()}</>}
+        {rows.length} משימות{totalCost > 0 && <> · סה״כ עלות {fmtMoney(Math.round(totalCost))}{mixed && ` (€1 = ₪${state.settings.eur_rate})`}</>}
       </div>
       <div className="list">
         <div className="list-row list-head">
@@ -71,7 +75,7 @@ export default function ListView() {
             <span className="cell-area">{t.area}</span>
             <span className="cell-type muted">{t.type}</span>
             <span className="cell-date">{t.status === 'done' ? <span className="muted">{formatDate(t.completed_at)}</span> : <DueBadge task={t} />}</span>
-            <span className="cell-cost muted">{t.cost != null ? `${CURRENCY}${t.cost.toLocaleString()}` : ''}</span>
+            <span className="cell-cost muted">{t.cost != null ? fmtMoney(t.cost, t.currency) : ''}</span>
           </button>
         ))}
         {!rows.length && <p className="empty">לא נמצאו משימות</p>}
