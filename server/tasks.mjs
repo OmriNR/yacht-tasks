@@ -8,7 +8,7 @@ export class HttpError extends Error {
 }
 
 const EDITABLE = ['title', 'description', 'area', 'type', 'priority', 'status', 'due_date', 'due_hours', 'due_nm',
-  'rec_every', 'rec_unit', 'rec_hours', 'rec_nm', 'rec_event', 'cost', 'currency', 'completed_at', 'parent_id'];
+  'rec_every', 'rec_unit', 'rec_hours', 'rec_nm', 'rec_event', 'cost', 'currency', 'completed_at', 'parent_id', 'sail_id'];
 
 const nowIso = () => new Date().toISOString();
 const today = () => {
@@ -43,7 +43,7 @@ function sanitize(patch) {
     if (!(k in patch)) continue;
     let v = patch[k];
     if (v === '') v = null;
-    if (['priority', 'rec_every', 'parent_id'].includes(k) && v != null) v = parseInt(v, 10);
+    if (['priority', 'rec_every', 'parent_id', 'sail_id'].includes(k) && v != null) v = parseInt(v, 10);
     if (['due_hours', 'due_nm', 'rec_hours', 'rec_nm', 'cost'].includes(k) && v != null) v = Number(v);
     if (typeof v === 'number' && Number.isNaN(v)) v = null;
     out[k] = v;
@@ -210,16 +210,20 @@ export function deleteTask(id) {
   });
 }
 
+/** Write a meter reading inside an open transaction (also fills in due points that were waiting for it). */
+export async function writeMeter(c, key, v) {
+  const now = nowIso();
+  await c.query('UPDATE meters SET value = $1, updated_at = $2 WHERE key = $3', [v, now, key]);
+  await c.query('INSERT INTO meter_log (key, value, at) VALUES ($1, $2, $3)', [key, v, now]);
+  await fillMissingDue(c);
+}
+export { meter as readMeter };
+
 export async function setMeter(key, value) {
   if (!['engine_hours', 'nm'].includes(key)) throw new HttpError(400, 'מונה לא מוכר');
   const v = Number(value);
   if (!Number.isFinite(v) || v < 0) throw new HttpError(400, 'ערך לא חוקי');
-  const now = nowIso();
-  await tx(async (c) => {
-    await c.query('UPDATE meters SET value = $1, updated_at = $2 WHERE key = $3', [v, now, key]);
-    await c.query('INSERT INTO meter_log (key, value, at) VALUES ($1, $2, $3)', [key, v, now]);
-    await fillMissingDue(c);
-  });
+  await tx((c) => writeMeter(c, key, v));
 }
 
 export async function setSetting(key, value) {

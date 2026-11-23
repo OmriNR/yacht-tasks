@@ -4,6 +4,10 @@ import path from 'node:path';
 import os from 'node:os';
 import { pool, initSchema, seedIfEmpty, tx, all, one, ph, DATABASE_URL } from './db.mjs';
 import { HttpError, createTask, updateTask, deleteTask, setMeter, setSetting, fillMissingDue } from './tasks.mjs';
+import {
+  createSail, updateSail, deleteSail, createCrew, updateCrew, deleteCrew, addPhoto, updatePhoto, deletePhoto, photoBytes,
+  sailState,
+} from './sails.mjs';
 import { AUTH_ENABLED, isAuthed, login, logoutHeaders } from './auth.mjs';
 
 const PORT = Number(process.env.PORT || 3000);
@@ -53,11 +57,12 @@ function inventoryFields(body) {
 }
 
 async function state() {
-  const [tasks, inventory, meters, settings] = await Promise.all([
+  const [tasks, inventory, meters, settings, diary] = await Promise.all([
     all(pool, 'SELECT * FROM tasks ORDER BY id'),
     all(pool, 'SELECT * FROM inventory ORDER BY area, name'),
     all(pool, 'SELECT key, value, updated_at FROM meters'),
     all(pool, 'SELECT key, value FROM settings'),
+    sailState(pool),
   ]);
   const setting = (k) => settings.find((s) => s.key === k)?.value;
   return {
@@ -65,6 +70,7 @@ async function state() {
     inventory,
     meters: Object.fromEntries(meters.map((m) => [m.key, { value: m.value, updated_at: m.updated_at }])),
     settings: { eur_rate: Number(setting('eur_rate')) || 3.8 },
+    ...diary,
   };
 }
 
@@ -75,6 +81,15 @@ const routes = [
   ['DELETE', /^\/api\/tasks\/(\d+)$/, ([id]) => deleteTask(Number(id))],
   ['PUT', /^\/api\/meters\/(\w+)$/, ([key], body) => setMeter(key, body.value)],
   ['PUT', /^\/api\/settings\/(\w+)$/, ([key], body) => setSetting(key, body.value)],
+  ['POST', /^\/api\/sails$/, (_, body) => createSail(body)],
+  ['PATCH', /^\/api\/sails\/(\d+)$/, ([id], body) => updateSail(Number(id), body)],
+  ['DELETE', /^\/api\/sails\/(\d+)$/, ([id]) => deleteSail(Number(id))],
+  ['POST', /^\/api\/sails\/(\d+)\/photos$/, ([id], body) => addPhoto(Number(id), body)],
+  ['PATCH', /^\/api\/photos\/(\d+)$/, ([id], body) => updatePhoto(pool, Number(id), body)],
+  ['DELETE', /^\/api\/photos\/(\d+)$/, ([id]) => deletePhoto(Number(id))],
+  ['POST', /^\/api\/crew$/, (_, body) => createCrew(pool, body)],
+  ['PATCH', /^\/api\/crew\/(\d+)$/, ([id], body) => updateCrew(pool, Number(id), body)],
+  ['DELETE', /^\/api\/crew\/(\d+)$/, ([id]) => deleteCrew(pool, Number(id))],
   ['POST', /^\/api\/inventory$/, (_, body) => {
     const f = inventoryFields(body);
     if (!f.name) throw new HttpError(400, 'חסר שם פריט');
@@ -116,12 +131,12 @@ function serveStatic(req, res) {
   fs.createReadStream(file).pipe(res);
 }
 
-function readBody(req) {
+function readBody(req, limit = 1e6) {
   return new Promise((resolve, reject) => {
     let data = '';
     req.on('data', (c) => {
       data += c;
-      if (data.length > 1e6) reject(new HttpError(413, 'Payload too large'));
+      if (data.length > limit) reject(new HttpError(413, 'Payload too large'));
     });
     req.on('end', () => {
       try {
@@ -148,10 +163,19 @@ const server = http.createServer(async (req, res) => {
     }
     if (pathname === '/api/logout' && req.method === 'POST') return json(200, { ok: true }, logoutHeaders(req));
     if (!isAuthed(req)) throw new HttpError(401, 'נדרשת התחברות');
+    const photo = req.method === 'GET' && pathname.match(/^\/api\/photos\/(\d+)(\/thumb)?$/);
+    if (photo) {
+      const data = await photoBytes(pool, Number(photo[1]), !!photo[2]);
+      // A photo id never gets different bytes, so the browser can keep it forever
+      res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'private, max-age=31536000, immutable' });
+      return res.end(data);
+    }
     const route = routes.find(([m, re]) => m === req.method && re.test(pathname));
     if (!route) throw new HttpError(404, 'Not found');
     const params = pathname.match(route[1]).slice(1);
-    const body = ['POST', 'PATCH', 'PUT'].includes(req.method) ? await readBody(req) : {};
+    // Photo uploads carry the image as base64, so they get a bigger allowance
+    const limit = /\/photos$/.test(pathname) ? 12e6 : 1e6;
+    const body = ['POST', 'PATCH', 'PUT'].includes(req.method) ? await readBody(req, limit) : {};
     json(200, (await route[2](params, body)) ?? { ok: true });
   } catch (e) {
     const status = e instanceof HttpError ? e.status : 500;

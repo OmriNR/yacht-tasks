@@ -1,0 +1,214 @@
+// Sail diary: sails, the people who sailed (crew), and photos.
+import { tx, all, one, ph } from './db.mjs';
+import { HttpError, readMeter, writeMeter } from './tasks.mjs';
+
+const NUM = ['engine_start', 'engine_end', 'distance_nm', 'avg_speed', 'max_speed', 'wind_speed', 'wind_gust',
+  'wave_height', 'fuel_added'];
+const TEXT = ['from_place', 'to_place', 'wind_dir', 'weather', 'notes'];
+const STAMP = ['depart_at', 'arrive_at'];
+const WIND_DIRS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+const ROLES = ['skipper', 'crew', 'guest'];
+const nowIso = () => new Date().toISOString();
+
+function sailFields(body) {
+  const out = {};
+  for (const k of NUM) {
+    if (!(k in body)) continue;
+    const v = body[k] === '' || body[k] == null ? null : Number(body[k]);
+    if (v != null && (!Number.isFinite(v) || v < 0)) throw new HttpError(400, 'ערך מספרי לא חוקי');
+    out[k] = v;
+  }
+  for (const k of TEXT) {
+    if (!(k in body)) continue;
+    const v = body[k] == null ? '' : String(body[k]).trim();
+    // wind_dir and weather are pick-lists: empty means "not recorded"
+    out[k] = v || (['wind_dir', 'weather'].includes(k) ? null : '');
+  }
+  for (const k of STAMP) {
+    if (!(k in body)) continue;
+    const v = body[k] || null;
+    if (v != null && !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(v)) throw new HttpError(400, 'זמן לא חוקי');
+    out[k] = v;
+  }
+  if ('wind_dir' in out && out.wind_dir && !WIND_DIRS.includes(out.wind_dir)) throw new HttpError(400, 'כיוון רוח לא חוקי');
+  if ('cover_photo_id' in body) out.cover_photo_id = body.cover_photo_id == null ? null : parseInt(body.cover_photo_id, 10);
+  return out;
+}
+
+function checkOrder(s) {
+  if (s.depart_at && s.arrive_at && s.arrive_at < s.depart_at) throw new HttpError(400, 'זמן ההגעה לפני זמן היציאה');
+  if (s.engine_start != null && s.engine_end != null && s.engine_end < s.engine_start) {
+    throw new HttpError(400, 'שעות המנוע בסיום נמוכות מבתחילה');
+  }
+}
+
+/** [{crew_id, role}] -> replace the sail's participants. */
+async function setCrew(c, sailId, list) {
+  if (!Array.isArray(list)) throw new HttpError(400, 'רשימת משתתפים לא חוקית');
+  await c.query('DELETE FROM sail_crew WHERE sail_id = $1', [sailId]);
+  const seen = new Set();
+  for (const p of list) {
+    const crewId = parseInt(p.crew_id, 10);
+    if (!crewId || seen.has(crewId)) continue;
+    seen.add(crewId);
+    const role = ROLES.includes(p.role) ? p.role : 'crew';
+    await c.query('INSERT INTO sail_crew (sail_id, crew_id, role) VALUES ($1, $2, $3)', [sailId, crewId, role]);
+  }
+}
+
+/**
+ * Keep the boat's meters in step with the diary: the engine-hours meter moves up to the sail's end reading,
+ * and the miles meter moves by however much the sail's distance changed.
+ */
+async function syncMeters(c, before, after) {
+  const hours = await readMeter(c, 'engine_hours');
+  if (after.engine_end != null && (hours == null || after.engine_end > hours)) {
+    await writeMeter(c, 'engine_hours', after.engine_end);
+  }
+  const delta = (after.distance_nm || 0) - (before?.distance_nm || 0);
+  const nm = await readMeter(c, 'nm');
+  if (delta && nm != null) await writeMeter(c, 'nm', Math.max(0, nm + delta));
+  else if (delta > 0 && nm == null && !before) await writeMeter(c, 'nm', delta);
+}
+
+export function createSail(body) {
+  const f = sailFields(body);
+  checkOrder(f);
+  return tx(async (c) => {
+    const now = nowIso();
+    const keys = [...Object.keys(f), 'created_at', 'updated_at'];
+    const sail = await one(c, `INSERT INTO sails (${keys.join(',')}) VALUES (${ph(keys.length)}) RETURNING *`,
+      [...Object.values(f), now, now]);
+    if (body.crew) await setCrew(c, sail.id, body.crew);
+    await syncMeters(c, null, sail);
+    return sail;
+  });
+}
+
+export function updateSail(id, body) {
+  const f = sailFields(body);
+  return tx(async (c) => {
+    const before = await one(c, 'SELECT * FROM sails WHERE id = $1', [id]);
+    if (!before) throw new HttpError(404, 'ההפלגה לא נמצאה');
+    checkOrder({ ...before, ...f });
+    const keys = Object.keys(f);
+    if (keys.length) {
+      await c.query(`UPDATE sails SET ${keys.map((k, i) => `${k} = $${i + 1}`).join(', ')}, updated_at = $${keys.length + 1}
+        WHERE id = $${keys.length + 2}`, [...Object.values(f), nowIso(), id]);
+    }
+    if (body.crew) await setCrew(c, id, body.crew);
+    const after = await one(c, 'SELECT * FROM sails WHERE id = $1', [id]);
+    await syncMeters(c, before, after);
+    return after;
+  });
+}
+
+export function deleteSail(id) {
+  return tx((c) => c.query('DELETE FROM sails WHERE id = $1', [id]));
+}
+
+const NAME_RE = /^[A-Za-z][A-Za-z .'-]*$/;
+
+function crewFields(body) {
+  const out = {};
+  if ('name' in body) {
+    out.name = String(body.name || '').trim().replace(/\s+/g, ' ');
+    if (!out.name) throw new HttpError(400, 'חסר שם');
+    if (!NAME_RE.test(out.name)) throw new HttpError(400, 'את השם יש לכתוב באנגלית, כמו בדרכון');
+  }
+  for (const k of ['passport_no', 'passport_country', 'phone']) {
+    if (k in body) out[k] = String(body[k] ?? '').trim();
+  }
+  if ('passport_no' in out) out.passport_no = out.passport_no.toUpperCase().replace(/\s+/g, '');
+  if ('birth_year' in body) {
+    const y = body.birth_year === '' || body.birth_year == null ? null : parseInt(body.birth_year, 10);
+    if (y != null && (!(y >= 1900) || y > new Date().getFullYear())) throw new HttpError(400, 'שנת לידה לא חוקית');
+    out.birth_year = y;
+  }
+  return out;
+}
+
+export async function createCrew(pool, body) {
+  const f = crewFields(body);
+  if (!f.name) throw new HttpError(400, 'חסר שם');
+  const keys = Object.keys(f);
+  return one(pool, `INSERT INTO crew (${keys.join(',')}) VALUES (${ph(keys.length)}) RETURNING *`, Object.values(f));
+}
+
+export async function updateCrew(pool, id, body) {
+  const f = crewFields(body);
+  const keys = Object.keys(f);
+  const row = keys.length
+    ? await one(pool, `UPDATE crew SET ${keys.map((k, i) => `${k} = $${i + 1}`).join(', ')} WHERE id = $${keys.length + 1} RETURNING *`,
+      [...Object.values(f), id])
+    : await one(pool, 'SELECT * FROM crew WHERE id = $1', [id]);
+  if (!row) throw new HttpError(404, 'לא נמצא');
+  return row;
+}
+
+export async function deleteCrew(pool, id) {
+  await pool.query('DELETE FROM crew WHERE id = $1', [id]);
+}
+
+const MAX_IMAGE = 4 * 1024 * 1024;
+function jpeg(b64, what) {
+  const buf = Buffer.from(String(b64 || ''), 'base64');
+  // The browser re-encodes every photo as JPEG before upload; anything else is refused
+  if (buf.length < 4 || buf[0] !== 0xff || buf[1] !== 0xd8) throw new HttpError(400, `${what}: קובץ לא תקין`);
+  if (buf.length > MAX_IMAGE) throw new HttpError(413, 'התמונה גדולה מדי');
+  return buf;
+}
+
+export function addPhoto(sailId, body) {
+  const image = jpeg(body.image, 'תמונה');
+  const thumb = jpeg(body.thumb, 'תמונה מוקטנת');
+  const width = parseInt(body.width, 10), height = parseInt(body.height, 10);
+  if (!(width > 0 && height > 0)) throw new HttpError(400, 'מידות תמונה חסרות');
+  return tx(async (c) => {
+    const sail = await one(c, 'SELECT id, cover_photo_id FROM sails WHERE id = $1', [sailId]);
+    if (!sail) throw new HttpError(404, 'ההפלגה לא נמצאה');
+    const row = await one(c, `INSERT INTO sail_photos (sail_id, image, thumb, width, height, caption)
+      VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, sail_id, width, height, caption, created_at`,
+    [sailId, image, thumb, width, height, String(body.caption || '')]);
+    // The first photo becomes the cover
+    if (!sail.cover_photo_id) await c.query('UPDATE sails SET cover_photo_id = $1 WHERE id = $2', [row.id, sailId]);
+    return row;
+  });
+}
+
+export async function updatePhoto(pool, id, body) {
+  const row = await one(pool, `UPDATE sail_photos SET caption = $1 WHERE id = $2
+    RETURNING id, sail_id, width, height, caption, created_at`, [String(body.caption ?? ''), id]);
+  if (!row) throw new HttpError(404, 'התמונה לא נמצאה');
+  return row;
+}
+
+export function deletePhoto(id) {
+  return tx(async (c) => {
+    const p = await one(c, 'DELETE FROM sail_photos WHERE id = $1 RETURNING sail_id', [id]);
+    if (!p) return;
+    // If it was the cover, the oldest remaining photo takes its place
+    await c.query(`UPDATE sails SET cover_photo_id = (SELECT id FROM sail_photos WHERE sail_id = $1 ORDER BY id LIMIT 1)
+      WHERE id = $1 AND (cover_photo_id = $2 OR cover_photo_id IS NULL)`, [p.sail_id, id]);
+  });
+}
+
+export async function photoBytes(pool, id, thumb) {
+  const row = await one(pool, `SELECT ${thumb ? 'thumb' : 'image'} AS data FROM sail_photos WHERE id = $1`, [id]);
+  if (!row) throw new HttpError(404, 'התמונה לא נמצאה');
+  return row.data;
+}
+
+/** Everything the diary screens need, without the image bytes. */
+export async function sailState(pool) {
+  const [sails, crew, links, photos] = await Promise.all([
+    all(pool, 'SELECT * FROM sails ORDER BY depart_at DESC NULLS FIRST, id DESC'),
+    all(pool, 'SELECT * FROM crew ORDER BY name'),
+    all(pool, 'SELECT sail_id, crew_id, role FROM sail_crew'),
+    all(pool, 'SELECT id, sail_id, width, height, caption, created_at FROM sail_photos ORDER BY id'),
+  ]);
+  for (const s of sails) {
+    s.crew = links.filter((l) => l.sail_id === s.id).map(({ crew_id, role }) => ({ crew_id, role }));
+  }
+  return { sails, crew, photos };
+}

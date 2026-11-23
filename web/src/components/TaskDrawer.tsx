@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useStore } from '../store';
 import {
   Currency, CURRENCY_SYMBOL, EVENT_LABEL, HOURS, NM, PRIORITIES, RecEvent, RecUnit, STATUSES, Status, Task, TYPES, UNIT_LABEL,
@@ -7,37 +7,14 @@ import { fmtMoney, fmtNum, formatDate, isRecurring, todayIso } from '../logic';
 import { api } from '../api';
 import { Icon } from './Icon';
 import { DueBadge } from './TaskCard';
+import { EditNum, EditText } from './Fields';
+import { fmtSailDate, sailTitle } from '../sails';
 
 type Draft = Partial<Task>;
 const NEW_DEFAULTS: Draft = { title: '', status: 'new', priority: 3, type: 'שפצור', area: 'כללי', description: '', currency: 'ILS' };
 
 /** When a new recurring task was last done; the first due point is counted from it. */
 interface LastDone { date: string; hours: number | null; nm: number | null }
-
-/** Text input that keeps its own value while typing and only saves when it loses focus. */
-function EditText({ value, onCommit, multiline, ...rest }: {
-  value: string; onCommit: (v: string) => void; multiline?: boolean; rows?: number;
-} & Omit<React.InputHTMLAttributes<HTMLInputElement & HTMLTextAreaElement>, 'value' | 'onChange'>) {
-  const [v, setV] = useState(value);
-  const focused = useRef(false);
-  useEffect(() => { if (!focused.current) setV(value); }, [value]);
-  const props = {
-    ...rest,
-    value: v,
-    onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setV(e.target.value),
-    onFocus: () => { focused.current = true; },
-    onBlur: () => { focused.current = false; if (v !== value) onCommit(v); },
-  };
-  return multiline ? <textarea {...props} /> : <input {...props} />;
-}
-
-function EditNum({ value, onCommit, ...rest }: { value: number | null | undefined; onCommit: (v: number | null) => void }
-  & Omit<React.InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'>) {
-  return (
-    <EditText {...rest} type="number" inputMode="decimal" value={value == null ? '' : String(value)}
-      onCommit={(s) => onCommit(s.trim() === '' ? null : Number(s))} />
-  );
-}
 
 /** Same rule as the server: adding months keeps the day, clamped to the end of a shorter month. */
 function addInterval(iso: string, n: number, unit: RecUnit) {
@@ -54,7 +31,7 @@ function addInterval(iso: string, n: number, unit: RecUnit) {
 }
 
 export default function TaskDrawer({ id, preset }: { id: number | 'new'; preset?: Draft }) {
-  const { state, run, closeTask, openTask, areas, toast } = useStore();
+  const { state, run, closeTask, openTask, openSail, areas, toast } = useStore();
   const isNew = id === 'new';
   const serverTask = isNew ? undefined : state.tasks.find((t) => t.id === id);
   const [draft, setDraft] = useState<Draft>(() => ({ ...NEW_DEFAULTS, ...preset }));
@@ -77,6 +54,7 @@ export default function TaskDrawer({ id, preset }: { id: number | 'new'; preset?
   const t: Draft = isNew ? draft : serverTask || {};
   const subs = useMemo(() => (isNew ? [] : state.tasks.filter((x) => x.parent_id === id)), [state.tasks, id, isNew]);
   const parent = t.parent_id ? state.tasks.find((x) => x.id === t.parent_id) : undefined;
+  const sail = t.sail_id ? state.sails.find((x) => x.id === t.sail_id) : undefined;
   const history = useMemo(() => (t.series_id
     ? state.tasks.filter((x) => x.series_id === t.series_id && x.status === 'done' && x.id !== t.id)
       .sort((a, b) => (b.completed_at || '').localeCompare(a.completed_at || ''))
@@ -169,6 +147,11 @@ export default function TaskDrawer({ id, preset }: { id: number | 'new'; preset?
           {parent && (
             <button className="btn link parent-link" onClick={() => openTask(parent.id)}>
               ↩ תת-משימה של: {parent.title}
+            </button>
+          )}
+          {sail && (
+            <button className="btn link parent-link" onClick={() => openSail(sail.id)}>
+              <Icon name="sail" size={14} /> נמצאה בהפלגה: {sailTitle(sail)}{sail.depart_at && ` · ${fmtSailDate(sail.depart_at)}`}
             </button>
           )}
           <EditText className="title-input" multiline rows={1} value={t.title || ''} placeholder="מה צריך לעשות?"

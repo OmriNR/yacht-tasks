@@ -10,6 +10,8 @@ interface Store {
   toast: (msg: string, kind?: 'ok' | 'error') => void;
   openTask: (id: number | 'new', preset?: Partial<Task>) => void;
   closeTask: () => void;
+  openSail: (id: number | 'new') => void;
+  closeSail: () => void;
   areas: string[];
 }
 
@@ -18,10 +20,12 @@ export const useStore = () => useContext(Ctx)!;
 
 interface Toast { id: number; msg: string; kind: 'ok' | 'error' }
 
-export function StoreProvider({ children, onOpenTask, onCloseTask }: {
+export function StoreProvider({ children, onOpenTask, onCloseTask, onOpenSail, onCloseSail }: {
   children: (state: AppState | null, error: string | null) => ReactNode;
   onOpenTask: (id: number | 'new', preset?: Partial<Task>) => void;
   onCloseTask: () => void;
+  onOpenSail: (id: number | 'new') => void;
+  onCloseSail: () => void;
 }) {
   const [state, setState] = useState<AppState | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -77,8 +81,8 @@ export function StoreProvider({ children, onOpenTask, onCloseTask }: {
   }, [state]);
 
   const value = useMemo<Store | null>(() => state && ({
-    state, run, toast, areas, openTask: onOpenTask, closeTask: onCloseTask,
-  }), [state, run, toast, areas, onOpenTask, onCloseTask]);
+    state, run, toast, areas, openTask: onOpenTask, closeTask: onCloseTask, openSail: onOpenSail, closeSail: onCloseSail,
+  }), [state, run, toast, areas, onOpenTask, onCloseTask, onOpenSail, onCloseSail]);
 
   if (locked) return <Login onDone={reload} />;
 

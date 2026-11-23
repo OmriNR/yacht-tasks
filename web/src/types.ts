@@ -28,6 +28,7 @@ export interface Task {
   completed_at: string | null;
   done_hours: number | null;
   done_nm: number | null;
+  sail_id: number | null;
 }
 
 export interface InventoryItem {
@@ -50,12 +51,83 @@ export interface Settings {
   eur_rate: number;
 }
 
+export type WindDir = 'N' | 'NE' | 'E' | 'SE' | 'S' | 'SW' | 'W' | 'NW';
+export type CrewRole = 'skipper' | 'crew' | 'guest';
+
+export interface Sail {
+  id: number;
+  /** Local wall-clock time, 'YYYY-MM-DDTHH:MM' */
+  depart_at: string | null;
+  arrive_at: string | null;
+  from_place: string;
+  to_place: string;
+  engine_start: number | null;
+  engine_end: number | null;
+  distance_nm: number | null;
+  avg_speed: number | null;
+  max_speed: number | null;
+  wind_speed: number | null;
+  wind_gust: number | null;
+  wind_dir: WindDir | null;
+  wave_height: number | null;
+  weather: string | null;
+  fuel_added: number | null;
+  notes: string;
+  cover_photo_id: number | null;
+  crew: { crew_id: number; role: CrewRole }[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CrewMember {
+  id: number;
+  /** In English, as in the passport */
+  name: string;
+  passport_no: string;
+  passport_country: string;
+  birth_year: number | null;
+  phone: string;
+}
+
+export interface SailPhoto {
+  id: number;
+  sail_id: number;
+  width: number;
+  height: number;
+  caption: string;
+  created_at: string;
+}
+
 export interface AppState {
   tasks: Task[];
   inventory: InventoryItem[];
   meters: Meters;
   settings: Settings;
+  sails: Sail[];
+  crew: CrewMember[];
+  photos: SailPhoto[];
 }
+
+export const WIND_DIRS: { key: WindDir; label: string; deg: number }[] = [
+  { key: 'N', label: 'צפון', deg: 0 },
+  { key: 'NE', label: 'צפון-מזרח', deg: 45 },
+  { key: 'E', label: 'מזרח', deg: 90 },
+  { key: 'SE', label: 'דרום-מזרח', deg: 135 },
+  { key: 'S', label: 'דרום', deg: 180 },
+  { key: 'SW', label: 'דרום-מערב', deg: 225 },
+  { key: 'W', label: 'מערב', deg: 270 },
+  { key: 'NW', label: 'צפון-מערב', deg: 315 },
+];
+export const WEATHER: { key: string; label: string; emoji: string }[] = [
+  { key: 'clear', label: 'בהיר', emoji: '☀️' },
+  { key: 'partly', label: 'מעונן חלקית', emoji: '⛅' },
+  { key: 'cloudy', label: 'מעונן', emoji: '☁️' },
+  { key: 'rain', label: 'גשם', emoji: '🌧️' },
+  { key: 'storm', label: 'סערה', emoji: '⛈️' },
+  { key: 'fog', label: 'ערפל', emoji: '🌫️' },
+];
+export const ROLE_LABEL: Record<CrewRole, string> = { skipper: 'סקיפר', crew: 'צוות', guest: 'אורח' };
+export const KN = 'קשר';
 
 export const STATUSES: { key: Status; label: string }[] = [
   { key: 'new', label: 'חדש' },
