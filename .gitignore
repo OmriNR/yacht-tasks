@@ -3,3 +3,4 @@ web/dist/
 data/*.db*
 data/seed.json
 __pycache__/
+.env

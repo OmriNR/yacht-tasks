@@ -1,0 +1,30 @@
+# Production: the app plus PostgreSQL. Secrets come from .env (see SELF_HOSTING.md).
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: yacht
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: yacht
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U yacht -d yacht"]
+      interval: 5s
+      retries: 30
+
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://yacht:${DB_PASSWORD}@db:5432/yacht
+      APP_PASSWORD: ${APP_PASSWORD}
+    ports:
+      - "127.0.0.1:3000:3000"   # only reachable from the server itself; the web server proxies to it
+
+volumes:
+  pgdata:
