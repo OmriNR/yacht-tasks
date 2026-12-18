@@ -24,6 +24,17 @@ export const fmtNum = (n: number) => n.toLocaleString('he-IL', { maximumFraction
 export const fmtMoney = (n: number, cur: Currency = 'ILS') =>
   `${CURRENCY_SYMBOL[cur]}${n.toLocaleString('he-IL', { maximumFractionDigits: 2 })}`;
 
+/**
+ * A task's cost in the given currency. In shekels this is the locked value (euros at the rate of the day
+ * they were entered); other conversions use the app's euro rate.
+ */
+export function costIn(t: Pick<Task, 'cost' | 'currency' | 'cost_ils'>, to: Currency, s: Settings) {
+  if (t.cost == null) return 0;
+  if (t.currency === to) return t.cost;
+  if (to === 'ILS') return t.cost_ils ?? convert(t.cost, t.currency, 'ILS', s);
+  return convert(t.cost_ils ?? t.cost, 'ILS', to, s);
+}
+
 /** Convert an amount to the given currency using the stored euro rate. */
 export function convert(n: number, from: Currency, to: Currency, s: Settings) {
   if (from === to) return n;

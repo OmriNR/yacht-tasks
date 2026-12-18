@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useStore } from '../store';
 import { STATUSES, STATUS_LABEL, Task } from '../types';
-import { convert, fmtMoney, formatDate, isRecurring, sortTasks } from '../logic';
+import { costIn, fmtMoney, formatDate, isRecurring, sortTasks } from '../logic';
 import Filters, { applyFilter, emptyFilter, FilterValue } from './Filters';
 import { DueBadge, PriorityBadge, SubProgress } from './TaskCard';
 import { usePersisted } from './Board';
@@ -31,14 +31,14 @@ export default function ListView() {
       case 'recent': return r.sort((a, b) => (b.completed_at || b.updated_at).localeCompare(a.completed_at || a.updated_at));
       case 'area': return r.sort((a, b) => a.area.localeCompare(b.area, 'he') || a.priority - b.priority);
       case 'cost': {
-        const ils = (t: Task) => (t.cost == null ? -1 : convert(t.cost, t.currency, 'ILS', state.settings));
+        const ils = (t: Task) => (t.cost == null ? -1 : costIn(t, 'ILS', state.settings));
         return r.sort((a, b) => ils(b) - ils(a));
       }
     }
   }, [state, filter, prefs]);
 
-  const totalCost = rows.reduce((s, t) => s + (t.cost ? convert(t.cost, t.currency, 'ILS', state.settings) : 0), 0);
-  const mixed = new Set(rows.filter((t) => t.cost).map((t) => t.currency)).size > 1;
+  const totalCost = rows.reduce((s, t) => s + costIn(t, 'ILS', state.settings), 0);
+  const mixed = rows.some((t) => t.cost && t.currency === 'EUR');
 
   return (
     <div className="list-wrap">
@@ -57,7 +57,7 @@ export default function ListView() {
         </select>
       </Filters>
       <div className="list-summary muted small">
-        {rows.length} משימות{totalCost > 0 && <> · סה״כ עלות {fmtMoney(Math.round(totalCost))}{mixed && ` (€1 = ₪${state.settings.eur_rate})`}</>}
+        {rows.length} משימות{totalCost > 0 && <> · סה״כ עלות {fmtMoney(Math.round(totalCost))}{mixed && ' (אירו לפי השער ביום ההזנה)'}</>}
       </div>
       <div className="list">
         <div className="list-row list-head">

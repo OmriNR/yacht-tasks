@@ -4,7 +4,7 @@ import { HOURS, KN, NM, Sail, STATUS_LABEL, Task, WEATHER, WIND_DIRS, WindDir } 
 import { fmtNum } from '../logic';
 import { api } from '../api';
 import { crewCsv, engineUsed, fmtDuration, fmtSailDate, nowLocal, sailMinutes, sailTitle } from '../sails';
-import { EditNum, EditText } from './Fields';
+import { EditDate, EditNum, EditText } from './Fields';
 import { CrewSection } from './Crew';
 import Gallery from './Gallery';
 import { Icon } from './Icon';
@@ -133,13 +133,12 @@ export default function SailDrawer({ id, onSaved }: { id: number | 'new'; onSave
 
           <section className="drawer-section">
             <h4><Icon name="clock" size={16} /> זמנים</h4>
-            <div className="form-grid">
+            <div className="form-grid dates">
               <label className="field"><span>יציאה</span>
-                <input type="datetime-local" value={s.depart_at || ''} onChange={(e) => patch({ depart_at: e.target.value || null })} />
+                <EditDate time value={s.depart_at} onCommit={(v) => patch({ depart_at: v })} />
               </label>
               <label className="field"><span>הגעה</span>
-                <input type="datetime-local" value={s.arrive_at || ''} min={s.depart_at || undefined}
-                  onChange={(e) => patch({ arrive_at: e.target.value || null })} />
+                <EditDate time value={s.arrive_at} min={s.depart_at || undefined} onCommit={(v) => patch({ arrive_at: v })} />
               </label>
             </div>
           </section>
@@ -207,6 +206,7 @@ export default function SailDrawer({ id, onSaved }: { id: number | 'new'; onSave
           <section className="drawer-section">
             <h4><Icon name="users" size={16} /> משתתפים {s.crew?.length ? <span className="count">{s.crew.length}</span> : null}</h4>
             <CrewSection value={s.crew || []} onChange={(crew) => patch({ crew })}
+              date={(s.depart_at || nowLocal()).slice(0, 10)}
               onExport={isNew ? undefined : () => crewCsv(server!, state.crew)} />
           </section>
 
@@ -269,6 +269,7 @@ function newDraft(sails: Sail[], hours: number | null): Draft {
     to_place: '',
     engine_start: hours,
     notes: '',
+    // Role comes from each person's card, so this picks whoever is marked skipper there
     crew: last ? last.crew.filter((p) => p.role === 'skipper') : [],
   };
 }

@@ -42,7 +42,7 @@ function checkOrder(s) {
   }
 }
 
-/** [{crew_id, role}] -> replace the sail's participants. */
+/** [{crew_id}] -> replace the sail's participants. (Their role comes from their card, not from the sail.) */
 async function setCrew(c, sailId, list) {
   if (!Array.isArray(list)) throw new HttpError(400, 'רשימת משתתפים לא חוקית');
   await c.query('DELETE FROM sail_crew WHERE sail_id = $1', [sailId]);
@@ -51,8 +51,7 @@ async function setCrew(c, sailId, list) {
     const crewId = parseInt(p.crew_id, 10);
     if (!crewId || seen.has(crewId)) continue;
     seen.add(crewId);
-    const role = ROLES.includes(p.role) ? p.role : 'crew';
-    await c.query('INSERT INTO sail_crew (sail_id, crew_id, role) VALUES ($1, $2, $3)', [sailId, crewId, role]);
+    await c.query('INSERT INTO sail_crew (sail_id, crew_id) VALUES ($1, $2)', [sailId, crewId]);
   }
 }
 
@@ -120,6 +119,15 @@ function crewFields(body) {
     if (k in body) out[k] = String(body[k] ?? '').trim();
   }
   if ('passport_no' in out) out.passport_no = out.passport_no.toUpperCase().replace(/\s+/g, '');
+  if ('role' in body) {
+    if (!ROLES.includes(body.role)) throw new HttpError(400, 'תפקיד לא חוקי');
+    out.role = body.role;
+  }
+  if ('passport_expiry' in body) {
+    const v = body.passport_expiry || null;
+    if (v != null && !/^\d{4}-\d{2}-\d{2}$/.test(v)) throw new HttpError(400, 'תאריך תפוגה לא חוקי');
+    out.passport_expiry = v;
+  }
   if ('birth_year' in body) {
     const y = body.birth_year === '' || body.birth_year == null ? null : parseInt(body.birth_year, 10);
     if (y != null && (!(y >= 1900) || y > new Date().getFullYear())) throw new HttpError(400, 'שנת לידה לא חוקית');
@@ -204,7 +212,7 @@ export async function sailState(pool) {
   const [sails, crew, links, photos] = await Promise.all([
     all(pool, 'SELECT * FROM sails ORDER BY depart_at DESC NULLS FIRST, id DESC'),
     all(pool, 'SELECT * FROM crew ORDER BY name'),
-    all(pool, 'SELECT sail_id, crew_id, role FROM sail_crew'),
+    all(pool, 'SELECT sc.sail_id, sc.crew_id, c.role FROM sail_crew sc JOIN crew c ON c.id = sc.crew_id'),
     all(pool, 'SELECT id, sail_id, width, height, caption, created_at FROM sail_photos ORDER BY id'),
   ]);
   for (const s of sails) {

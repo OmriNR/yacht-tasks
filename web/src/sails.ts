@@ -61,14 +61,14 @@ export const COUNTRIES = (() => {
 export function crewCsv(sail: Sail, crew: CrewMember[]) {
   const roles = { skipper: 'Skipper', crew: 'Crew', guest: 'Guest' };
   const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const rows = [['#', 'Name', 'Passport No.', 'Passport Country', 'Birth Year', 'Role']];
+  const order = { skipper: 0, crew: 1, guest: 2 };
+  const rows = [['#', 'Name', 'Passport No.', 'Passport Country', 'Passport Expiry', 'Birth Year', 'Role']];
   sail.crew
-    .slice()
-    .sort((a, b) => (a.role === 'skipper' ? -1 : 0) - (b.role === 'skipper' ? -1 : 0))
-    .forEach((p, i) => {
-      const c = crew.find((x) => x.id === p.crew_id);
-      if (c) rows.push([String(i + 1), c.name, c.passport_no, c.passport_country, String(c.birth_year ?? ''), roles[p.role]]);
-    });
+    .map((p) => crew.find((x) => x.id === p.crew_id))
+    .filter((c): c is CrewMember => !!c)
+    .sort((a, b) => order[a.role] - order[b.role] || a.name.localeCompare(b.name))
+    .forEach((c, i) => rows.push([String(i + 1), c.name, c.passport_no, c.passport_country, c.passport_expiry ?? '',
+      String(c.birth_year ?? ''), roles[c.role]]));
   const csv = '﻿' + rows.map((r) => r.map(esc).join(',')).join('\r\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));

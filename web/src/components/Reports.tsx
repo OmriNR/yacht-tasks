@@ -1,10 +1,11 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from '../store';
 import { Currency, CURRENCY_SYMBOL, Task, TYPES } from '../types';
-import { convert, fmtMoney, formatDate, todayIso } from '../logic';
+import { costIn, fmtMoney, formatDate, todayIso } from '../logic';
 import { api } from '../api';
 import { usePersisted } from './Board';
 import Modal from './Modal';
+import { Icon } from './Icon';
 
 type Range = '12m' | 'year' | 'lastyear' | 'all' | 'custom';
 type Group = 'month' | 'year';
@@ -82,7 +83,10 @@ function useWidth<T extends HTMLElement>() {
 
 interface Bucket { key: string; total: number; count: number }
 
-function SpendChart({ buckets, currency }: { buckets: Bucket[]; currency: Currency }) {
+/** Bar chart of spending per period. Clicking a bar selects that period (clicking it again clears it). */
+function SpendChart({ buckets, currency, selected, onSelect }: {
+  buckets: Bucket[]; currency: Currency; selected: string | null; onSelect: (key: string | null) => void;
+}) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
   const H = 240, top = 12, bottom = 26, left = 48, right = 8;
@@ -114,12 +118,14 @@ function SpendChart({ buckets, currency }: { buckets: Bucket[]; currency: Curren
             return (
               <g key={b.key}>
                 {bh > 0 && (
-                  <path className={`bar-mark ${hover === i ? 'hot' : ''}`}
+                  <path className={`bar-mark ${hover === i ? 'hot' : ''} ${selected ? (selected === b.key ? 'sel' : 'dim') : ''}`}
                     d={`M${x0},${yb} V${yt + r} Q${x0},${yt} ${x0 + r},${yt} H${x1 - r} Q${x1},${yt} ${x1},${yt + r} V${yb} Z`} />
                 )}
                 {i % every === 0 && <text x={cx} y={H - 8} textAnchor="middle" className="tick">{bucketLabel(b.key)}</text>}
                 <rect x={left + band * i} y={top} width={band} height={plotH} fill="transparent"
-                  onMouseEnter={() => setHover(i)} onClick={() => setHover(i)} />
+                  className={b.count ? 'hit' : undefined}
+                  onMouseEnter={() => setHover(i)}
+                  onClick={() => { setHover(i); if (b.count) onSelect(selected === b.key ? null : b.key); }} />
               </g>
             );
           })}
@@ -132,6 +138,7 @@ function SpendChart({ buckets, currency }: { buckets: Bucket[]; currency: Curren
         }}>
           <b>{fmtMoney(Math.round(h.total), currency)}</b>
           <span>{bucketLabel(h.key, true)} · {h.count} משימות</span>
+          {h.count > 0 && <span className="tip-hint">{selected === h.key ? 'לחיצה מבטלת את הבחירה' : 'לחיצה מציגה את הרשומות'}</span>}
         </div>
       )}
     </div>
@@ -154,7 +161,8 @@ function RateDialog({ onClose }: { onClose: () => void }) {
         <input type="number" inputMode="decimal" step="0.01" autoFocus value={val} onChange={(e) => setVal(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && save()} />
       </label>
-      <p className="muted small">משמש רק לסיכום עלויות שהוזנו במטבעות שונים.</p>
+      <p className="muted small">עלויות באירו ננעלות בשקלים לפי השער היציג של בנק ישראל ביום ההזנה. השער כאן משמש רק להצגת
+        עלויות בשקלים באירו, וכגיבוי כשאין חיבור לבנק ישראל.</p>
       <div className="modal-actions">
         <button className="btn primary" onClick={save}>שמירה</button>
         <button className="btn" onClick={onClose}>ביטול</button>
@@ -167,6 +175,8 @@ export default function Reports() {
   const { state, areas, openTask } = useStore();
   const [p, setP] = usePersisted<Prefs>('reports-prefs', DEFAULT_PREFS);
   const [rateOpen, setRateOpen] = useState(false);
+  const [picked, setPicked] = useState<string | null>(null);
+  const listRef = useRef<HTMLElement>(null);
   const set = <K extends keyof Prefs>(k: K, v: Prefs[K]) => setP({ ...p, [k]: v });
   useEffect(() => { if (p.range === 'custom' && !p.from && !p.to) setP({ ...p, from: `${todayIso().slice(0, 4)}-01-01` }); }, [p, setP]);
 
@@ -177,7 +187,7 @@ export default function Reports() {
       .filter((t) => p.status === 'all' || t.status === 'done')
       .filter((t) => !p.area || t.area === p.area)
       .filter((t) => !p.type || t.type === p.type)
-      .map((t) => ({ t, date: costDate(t), amount: convert(t.cost!, t.currency, p.currency, state.settings) }))
+      .map((t) => ({ t, date: costDate(t), amount: costIn(t, p.currency, state.settings) }))
       .filter((r) => r.date >= from && r.date <= to)
       .sort((a, b) => b.amount - a.amount);
 
@@ -195,6 +205,15 @@ export default function Reports() {
     const total = rows.reduce((s, r) => s + r.amount, 0);
     return { rows, buckets: [...map.values()], areaRows, total };
   }, [state, p]);
+
+  // The period picked on the chart; dropped when the filters no longer include it
+  const bucketOf = (date: string) => (p.group === 'year' ? date.slice(0, 4) : date.slice(0, 7));
+  const sel = picked && data.buckets.some((b) => b.key === picked && b.count) ? picked : null;
+  const listed = sel ? data.rows.filter((r) => bucketOf(r.date) === sel) : data.rows.slice(0, 15);
+  const pick = (key: string | null) => {
+    setPicked(key);
+    if (key) requestAnimationFrame(() => listRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }));
+  };
 
   const mixed = new Set(state.tasks.filter((t) => t.cost).map((t) => t.currency)).size > 1;
   const maxArea = data.areaRows[0]?.[1] || 1;
@@ -261,7 +280,9 @@ export default function Reports() {
 
       <section className="panel">
         <h3>הוצאות לפי {p.group === 'month' ? 'חודש' : 'שנה'}</h3>
-        {data.rows.length ? <SpendChart buckets={data.buckets} currency={p.currency} /> : <p className="empty">אין עלויות בטווח שנבחר</p>}
+        {data.rows.length
+          ? <SpendChart buckets={data.buckets} currency={p.currency} selected={sel} onSelect={pick} />
+          : <p className="empty">אין עלויות בטווח שנבחר</p>}
       </section>
 
       {data.areaRows.length > 0 && (
@@ -280,10 +301,19 @@ export default function Reports() {
       )}
 
       {data.rows.length > 0 && (
-        <section className="panel">
-          <h3>ההוצאות הגדולות</h3>
+        <section className={`panel ${sel ? 'picked' : ''}`} ref={listRef}>
+          {sel ? (
+            <div className="panel-head">
+              <h3>הוצאות ב{p.group === 'year' ? 'שנת ' : ''}{bucketLabel(sel, true)}
+                <span className="muted small"> · {listed.length} רשומות · {fmtMoney(Math.round(listed.reduce((a, r) => a + r.amount, 0)), p.currency)}</span>
+              </h3>
+              <button className="btn small" onClick={() => pick(null)}><Icon name="close" size={14} /> הצג הכול</button>
+            </div>
+          ) : (
+            <h3>ההוצאות הגדולות <span className="muted small">(לחיצה על עמודה בגרף מציגה את הרשומות שלה)</span></h3>
+          )}
           <div className="cost-table">
-            {data.rows.slice(0, 15).map(({ t, date, amount }) => (
+            {listed.map(({ t, date, amount }) => (
               <button key={t.id} className="cost-row" onClick={() => openTask(t.id)}>
                 <span className="title">{t.title}</span>
                 <span className="muted small">{t.area}</span>

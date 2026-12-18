@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { pool, initSchema, seedIfEmpty, tx, all, one, ph, DATABASE_URL } from './db.mjs';
-import { HttpError, createTask, updateTask, deleteTask, setMeter, setSetting, fillMissingDue } from './tasks.mjs';
+import { HttpError, createTask, updateTask, deleteTask, setMeter, setSetting, fillMissingDue, lockOldCosts } from './tasks.mjs';
 import {
   createSail, updateSail, deleteSail, createCrew, updateCrew, deleteCrew, addPhoto, updatePhoto, deletePhoto, photoBytes,
   sailState,
@@ -38,6 +38,8 @@ if (process.argv.includes('--reseed')) {
 if (await seedIfEmpty()) console.log('Seeded database from data/seed.json');
 // Fix up tasks that were left without a next due point by older versions
 await tx((c) => fillMissingDue(c));
+// Needs the Bank of Israel, so it runs in the background instead of delaying startup
+lockOldCosts().catch((e) => console.warn('Locking old costs failed:', e.message));
 
 const INV_FIELDS = ['name', 'area', 'part_no', 'qty', 'min_qty', 'unit', 'price', 'notes'];
 

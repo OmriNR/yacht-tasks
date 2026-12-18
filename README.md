@@ -11,13 +11,16 @@ A small Jira-style task manager for the boat. Hebrew, right-to-left, and works o
 - **Maintenance tab**: repeating tasks grouped as overdue / due soon / planned, with the latest engine-hours and miles readings.
 - **Inventory tab**: spare parts with part numbers, quantities and minimum-stock warnings.
 - **Sails tab (sail diary)**: each sail records departure/destination, times, engine hours, distance, speed,
-  wind, waves, weather, fuel, participants (English name, passport number and country, birth year, role),
+  wind, waves, weather, fuel, participants (English name, passport number, country and expiry, birth year; each person's role —
+  skipper, crew or guest — is set on their card),
   photos and notes. Faults found at sea are opened as tasks linked to the sail. The engine-hours and miles
   meters follow the diary, and each sail's crew list exports as CSV for the marina / border control.
   Photos are shrunk in the browser (about 250 KB each) and stored in PostgreSQL.
 - **Reports tab**: spending per month or year, filterable by date range, area, type and status, with a
-  per-area breakdown and the largest expenses. Costs are entered in ₪ or €; totals are converted with an
-  editable euro rate.
+  per-area breakdown and the largest expenses. Costs are entered in ₪ or €. A euro cost is locked in shekels
+  at the Bank of Israel representative rate of the day it's entered (the server fetches it from
+  edge.boi.gov.il; if that fails, the rate set in the app is used and marked as manual). Later rate changes
+  don't move it. The editable rate in Reports is only used to show shekel costs in euros.
 
 ## Run
 

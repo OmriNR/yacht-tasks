@@ -137,6 +137,27 @@ CREATE INDEX IF NOT EXISTS sail_photos_sail ON sail_photos(sail_id);
 -- Faults found during a sail are opened as tasks that point back at it
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS sail_id INTEGER REFERENCES sails(id) ON DELETE SET NULL;
 
+-- A cost in euros is locked in shekels at the day's Bank of Israel rate when it is entered,
+-- so later rate changes don't move it. fx_source is 'boi', or 'manual' when the bank couldn't be reached.
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS cost_ils DOUBLE PRECISION;
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS fx_rate DOUBLE PRECISION;
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS fx_date DATE;
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS fx_source TEXT;
+
+-- Each person is always a skipper, crew or guest (set on their card), and has a passport expiry date
+ALTER TABLE crew ADD COLUMN IF NOT EXISTS passport_expiry DATE;
+ALTER TABLE crew ADD COLUMN IF NOT EXISTS role TEXT;
+UPDATE crew SET role = CASE
+    WHEN EXISTS (SELECT 1 FROM sail_crew sc WHERE sc.crew_id = crew.id AND sc.role = 'skipper') THEN 'skipper'
+    WHEN EXISTS (SELECT 1 FROM sail_crew sc WHERE sc.crew_id = crew.id AND sc.role = 'crew') THEN 'crew'
+    WHEN EXISTS (SELECT 1 FROM sail_crew sc WHERE sc.crew_id = crew.id) THEN 'guest'
+    ELSE 'crew' END
+  WHERE role IS NULL;
+ALTER TABLE crew ALTER COLUMN role SET DEFAULT 'crew', ALTER COLUMN role SET NOT NULL;
+DO $$ BEGIN
+  ALTER TABLE crew ADD CONSTRAINT crew_role_check CHECK (role IN ('skipper','crew','guest'));
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+
 DO $$ BEGIN
   ALTER TABLE tasks ADD CONSTRAINT tasks_currency_check CHECK (currency IN ('ILS','EUR'));
 EXCEPTION WHEN duplicate_object THEN NULL; END $$;

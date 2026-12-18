@@ -23,6 +23,12 @@ export interface Task {
   rec_event: RecEvent | null;
   cost: number | null;
   currency: Currency;
+  /** The cost in shekels, fixed when it was entered (euros at that day's Bank of Israel rate) */
+  cost_ils: number | null;
+  fx_rate: number | null;
+  fx_date: string | null;
+  /** 'boi' = Bank of Israel rate; 'manual' = the app's rate, used when the bank couldn't be reached */
+  fx_source: 'boi' | 'manual' | null;
   created_at: string;
   updated_at: string;
   completed_at: string | null;
@@ -87,6 +93,9 @@ export interface CrewMember {
   passport_country: string;
   birth_year: number | null;
   phone: string;
+  /** Always the same role on every sail */
+  role: CrewRole;
+  passport_expiry: string | null;
 }
 
 export interface SailPhoto {

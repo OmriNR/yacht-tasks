@@ -7,7 +7,7 @@ import { fmtMoney, fmtNum, formatDate, isRecurring, todayIso } from '../logic';
 import { api } from '../api';
 import { Icon } from './Icon';
 import { DueBadge } from './TaskCard';
-import { EditNum, EditText } from './Fields';
+import { EditDate, EditNum, EditText } from './Fields';
 import { fmtSailDate, sailTitle } from '../sails';
 
 type Draft = Partial<Task>;
@@ -209,11 +209,16 @@ export default function TaskDrawer({ id, preset }: { id: number | 'new'; preset?
                   {(Object.keys(CURRENCY_SYMBOL) as Currency[]).map((c) => <option key={c} value={c}>{CURRENCY_SYMBOL[c]}</option>)}
                 </select>
               </div>
+              {t.currency === 'EUR' && t.cost != null && (t.cost_ils != null
+                ? <span className="muted small fx-note" title={t.fx_source === 'manual' ? 'בנק ישראל לא היה זמין; נעשה שימוש בשער שהוגדר באפליקציה' : 'השער היציג של בנק ישראל'}>
+                    = {fmtMoney(t.cost_ils)} · שער {t.fx_rate} ({formatDate(t.fx_date ?? null)}{t.fx_source === 'manual' ? ', ידני' : ''})
+                  </span>
+                : isNew && <span className="muted small fx-note">יומר לשקלים לפי השער היציג של היום</span>)}
             </label>
             {recMode === 'none' && !parent && (
               <label className="field">
                 <span>תאריך יעד</span>
-                <input type="date" value={t.due_date || ''} onChange={(e) => patch({ due_date: e.target.value || null })} />
+                <EditDate value={t.due_date} onCommit={(v) => patch({ due_date: v })} />
               </label>
             )}
           </div>
@@ -317,7 +322,7 @@ export default function TaskDrawer({ id, preset }: { id: number | 'new'; preset?
                   <div className="form-grid">
                     {t.rec_every && (
                       <label className="field"><span>תאריך</span>
-                        <input type="date" value={t.due_date || ''} onChange={(e) => patch({ due_date: e.target.value || null })} />
+                        <EditDate value={t.due_date} onCommit={(v) => patch({ due_date: v })} />
                       </label>
                     )}
                     {!!t.rec_hours && (

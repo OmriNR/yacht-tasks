@@ -8,43 +8,60 @@ import Modal from './Modal';
 
 type Participant = Sail['crew'][number];
 
-const missingPassport = (c: CrewMember) => !c.passport_no || !c.passport_country || !c.birth_year;
+const missingPassport = (c: CrewMember) => !c.passport_no || !c.passport_country || !c.birth_year || !c.passport_expiry;
 
-/** The people on a sail, with their role. People are kept in a shared list so they're typed in only once. */
-export function CrewSection({ value, onChange, onExport }: {
-  value: Participant[]; onChange: (v: Participant[]) => void; onExport?: () => void;
+/** Many countries want a passport valid for 6 months after arrival, so warn well before it expires. */
+export function passportWarning(c: Pick<CrewMember, 'passport_expiry'>, onDate: string) {
+  if (!c.passport_expiry) return null;
+  if (c.passport_expiry < onDate) return 'הדרכון פג תוקף';
+  const sixMonths = new Date(`${onDate}T12:00:00`);
+  sixMonths.setMonth(sixMonths.getMonth() + 6);
+  if (c.passport_expiry < sixMonths.toISOString().slice(0, 10)) return 'הדרכון פג בתוך פחות מחצי שנה';
+  return null;
+}
+
+const ROLE_ORDER: Record<CrewRole, number> = { skipper: 0, crew: 1, guest: 2 };
+const byRole = (a: CrewMember, b: CrewMember) => ROLE_ORDER[a.role] - ROLE_ORDER[b.role] || a.name.localeCompare(b.name);
+
+/**
+ * The people on a sail. People are kept in a shared list so they're typed in only once, and each person's
+ * role (skipper / crew / guest) is set on their card. `date` is the sail's date, for passport checks.
+ */
+export function CrewSection({ value, onChange, onExport, date }: {
+  value: Participant[]; onChange: (v: Participant[]) => void; onExport?: () => void; date: string;
 }) {
   const { state } = useStore();
   const [picking, setPicking] = useState(false);
   const [editing, setEditing] = useState<CrewMember | 'new' | null>(null);
-  const rows = value.map((p) => ({ p, c: state.crew.find((c) => c.id === p.crew_id) })).filter((r) => r.c) as
-    { p: Participant; c: CrewMember }[];
+  const rows = (value.map((p) => state.crew.find((c) => c.id === p.crew_id)).filter(Boolean) as CrewMember[]).sort(byRole);
   const year = new Date().getFullYear();
-  const hasSkipper = value.some((p) => p.role === 'skipper');
-
-  const setRole = (id: number, role: CrewRole) => onChange(value.map((p) => (p.crew_id === id ? { ...p, role } : p)));
+  const hasSkipper = rows.some((c) => c.role === 'skipper');
+  const toList = (ids: number[]): Participant[] =>
+    ids.map((crew_id) => ({ crew_id, role: state.crew.find((c) => c.id === crew_id)?.role || 'crew' }));
   const remove = (id: number) => onChange(value.filter((p) => p.crew_id !== id));
 
   return (
     <>
       {rows.length > 0 && (
         <ul className="crew-list">
-          {rows.map(({ p, c }) => (
+          {rows.map((c) => {
+            const warning = passportWarning(c, date);
+            return (
             <li key={c.id}>
-              <span className={`avatar role-${p.role}`}>{initials(c.name)}</span>
+              <span className={`avatar role-${c.role}`}>{initials(c.name)}</span>
               <button className="crew-who" onClick={() => setEditing(c)} title="עריכת פרטים">
                 <b dir="ltr">{c.name}</b>
                 <span className="muted small">
                   {[c.passport_country, c.birth_year && `${year - c.birth_year}`].filter(Boolean).join(' · ') || 'חסרים פרטי דרכון'}
-                  {missingPassport(c) && c.passport_country && <> · <span className="warn">חסרים פרטים</span></>}
+                  {warning ? <> · <span className="danger-text">{warning}</span></>
+                    : missingPassport(c) && c.passport_country && <> · <span className="warn">חסרים פרטים</span></>}
                 </span>
               </button>
-              <select value={p.role} onChange={(e) => setRole(c.id, e.target.value as CrewRole)} aria-label="תפקיד">
-                {(Object.keys(ROLE_LABEL) as CrewRole[]).map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}
-              </select>
+              <span className={`role-badge role-${c.role}`}>{ROLE_LABEL[c.role]}</span>
               <button className="icon-btn subtle" onClick={() => remove(c.id)} aria-label="הסרה מההפלגה"><Icon name="close" size={14} /></button>
             </li>
-          ))}
+            );
+          })}
         </ul>
       )}
       {rows.length > 0 && !hasSkipper && <p className="muted small hint"><span className="warn">לא נבחר סקיפר.</span></p>}
@@ -59,16 +76,13 @@ export function CrewSection({ value, onChange, onExport }: {
       {picking && (
         <CrewPicker selected={value.map((p) => p.crew_id)} onClose={() => setPicking(false)} onNew={() => { setPicking(false); setEditing('new'); }}
           onDone={(ids) => {
-            const keep = value.filter((p) => ids.includes(p.crew_id));
-            const added = ids.filter((id) => !value.some((p) => p.crew_id === id))
-              .map((crew_id): Participant => ({ crew_id, role: !hasSkipper && !keep.length && ids.length === 1 ? 'skipper' : 'crew' }));
-            onChange([...keep, ...added]);
+            onChange(toList(ids));
             setPicking(false);
           }} />
       )}
       {editing && (
         <CrewDialog person={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)}
-          onCreated={(c) => onChange([...value, { crew_id: c.id, role: hasSkipper || value.length ? 'crew' : 'skipper' }])} />
+          onCreated={(c) => onChange([...value, { crew_id: c.id, role: c.role }])} />
       )}
     </>
   );
@@ -104,6 +118,7 @@ function CrewPicker({ selected, onDone, onNew, onClose }: {
             <input type="checkbox" checked={sel.includes(c.id)} onChange={() => toggle(c.id)} />
             <span className="avatar">{initials(c.name)}</span>
             <span dir="ltr" className="grow">{c.name}</span>
+            <span className={`role-badge role-${c.role}`}>{ROLE_LABEL[c.role]}</span>
             {counts.get(c.id) ? <span className="muted small">{counts.get(c.id)} הפלגות</span> : null}
           </label>
         ))}
@@ -125,14 +140,16 @@ export function CrewDialog({ person, onClose, onCreated }: {
   const [f, setF] = useState({
     name: person?.name || '', passport_no: person?.passport_no || '', passport_country: person?.passport_country || '',
     birth_year: person?.birth_year ? String(person.birth_year) : '', phone: person?.phone || '',
+    passport_expiry: person?.passport_expiry || '', role: person?.role || ('crew' as CrewRole),
   });
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value });
   const nameOk = !f.name.trim() || ENGLISH_NAME.test(f.name.trim());
+  const expiryWarning = passportWarning({ passport_expiry: f.passport_expiry || null }, new Date().toISOString().slice(0, 10));
 
   const save = async () => {
     if (!f.name.trim()) { toast('חסר שם', 'error'); return; }
     if (!nameOk) { toast('את השם יש לכתוב באנגלית, כמו בדרכון', 'error'); return; }
-    const body = { ...f, birth_year: f.birth_year ? Number(f.birth_year) : null };
+    const body = { ...f, birth_year: f.birth_year ? Number(f.birth_year) : null, passport_expiry: f.passport_expiry || null };
     const saved = await run(() => (person ? api.updateCrew(person.id, body) : api.createCrew(body)), person ? 'הפרטים נשמרו' : undefined);
     if (!saved) return;
     if (!person) onCreated?.(saved);
@@ -146,6 +163,12 @@ export function CrewDialog({ person, onClose, onCreated }: {
 
   return (
     <Modal title={person ? 'פרטי משתתף' : 'משתתף חדש'} onClose={onClose}>
+      <div className="segmented roles" role="radiogroup" aria-label="תפקיד">
+        {(Object.keys(ROLE_LABEL) as CrewRole[]).map((r) => (
+          <button key={r} role="radio" aria-checked={f.role === r} className={f.role === r ? 'active' : ''}
+            onClick={() => setF({ ...f, role: r })}>{ROLE_LABEL[r]}</button>
+        ))}
+      </div>
       <div className="form-grid">
         <label className="field full">
           <span>שם מלא באנגלית (כמו בדרכון)</span>
@@ -161,6 +184,11 @@ export function CrewDialog({ person, onClose, onCreated }: {
           <span>מדינת הדרכון</span>
           <input dir="ltr" list="countries-dl" value={f.passport_country} onChange={set('passport_country')} placeholder="Israel" />
           <datalist id="countries-dl">{COUNTRIES.map((c) => <option key={c} value={c} />)}</datalist>
+        </label>
+        <label className="field">
+          <span>תוקף הדרכון</span>
+          <input type="date" value={f.passport_expiry} onChange={set('passport_expiry')} />
+          {expiryWarning && <span className="danger-text small">{expiryWarning}</span>}
         </label>
         <label className="field">
           <span>שנת לידה</span>

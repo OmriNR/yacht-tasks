@@ -154,9 +154,28 @@ input, select, textarea {
 textarea { resize: vertical; }
 input:focus, select:focus, textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 input[type='number'] { direction: ltr; text-align: right; }
+/* Date/time fields: keep day/month/year in left-to-right order inside the RTL page, leave room for the
+   whole value (otherwise the year scrolls out of view while typing), and replace the browser's bright
+   highlight on the part being edited with the app's colours. */
+input[type='date'], input[type='datetime-local'], input[type='time'] {
+  direction: ltr; text-align: right; color: var(--text); background: var(--surface);
+  font-variant-numeric: tabular-nums; padding-inline: 8px;
+}
+input[type='date'] { min-width: 140px; }
+input[type='datetime-local'] { min-width: 205px; }
+input[type='date']:focus, input[type='datetime-local']:focus, input[type='time']:focus { background: var(--surface); color: var(--text); }
+input::-webkit-datetime-edit { padding: 0; }
+input::-webkit-datetime-edit-fields-wrapper { padding: 0; }
+input::-webkit-datetime-edit-day-field:focus, input::-webkit-datetime-edit-month-field:focus,
+input::-webkit-datetime-edit-year-field:focus, input::-webkit-datetime-edit-hour-field:focus,
+input::-webkit-datetime-edit-minute-field:focus, input::-webkit-datetime-edit-ampm-field:focus {
+  background: var(--accent-soft); color: var(--accent); border-radius: 3px; outline: none;
+}
+input::-webkit-calendar-picker-indicator { cursor: pointer; opacity: .7; margin-inline-start: 4px; }
+.form-grid.dates { grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); }
 .field { display: flex; flex-direction: column; gap: 4px; }
 .field > span { font-size: 0.8rem; color: var(--muted); font-weight: 600; }
-.form-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; margin: 14px 0; }
+.form-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(155px, 1fr)); gap: 12px; margin: 14px 0; }
 .form-grid .full { grid-column: 1 / -1; }
 
 .filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 14px; }
@@ -433,6 +452,14 @@ button.list-row:hover { background: var(--surface-2); }
 .chart .bar-mark { fill: var(--accent); transition: opacity .1s; }
 .chart svg:hover .bar-mark { opacity: .55; }
 .chart svg:hover .bar-mark.hot { opacity: 1; }
+.chart .bar-mark.dim { opacity: .35; }
+.chart .bar-mark.sel, .chart svg:hover .bar-mark.sel { opacity: 1; fill: var(--accent-strong); }
+@media (prefers-color-scheme: dark) { .chart .bar-mark.sel, .chart svg:hover .bar-mark.sel { fill: #8fcbef; } }
+.chart rect.hit { cursor: pointer; }
+.chart-tip .tip-hint { font-size: .72rem; opacity: .85; }
+.panel-head { display: flex; align-items: center; gap: 10px; justify-content: space-between; flex-wrap: wrap; margin-bottom: 10px; }
+.panel-head h3 { margin: 0; }
+.panel.picked { border-color: var(--accent); }
 .chart-tip {
   position: absolute; transform: translate(-50%, -100%); pointer-events: none; direction: rtl;
   background: var(--surface); border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--shadow-lg);

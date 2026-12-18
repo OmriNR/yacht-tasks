@@ -1,4 +1,5 @@
-import { tx, all, one, ph } from './db.mjs';
+import { tx, all, one, ph, pool } from './db.mjs';
+import { eurRateOn, preloadRates } from './fx.mjs';
 
 export class HttpError extends Error {
   constructor(status, message) {
@@ -158,9 +159,51 @@ async function rollUp(c, parentId) {
   else if (parent.status === 'done' || (parent.status === 'new' && anyStarted)) await setStatus(c, parentId, 'in_progress');
 }
 
-export function createTask(body) {
+/**
+ * The shekel value of a cost, fixed at the given day's rate. Shekel costs are their own value.
+ * If the Bank of Israel can't be reached, the rate set in the app is used and marked 'manual'.
+ */
+async function lockCost(cost, currency, date = today()) {
+  if (cost == null) return { cost_ils: null, fx_rate: null, fx_date: null, fx_source: null };
+  if (currency !== 'EUR') return { cost_ils: cost, fx_rate: null, fx_date: null, fx_source: null };
+  try {
+    const r = await eurRateOn(date);
+    return { cost_ils: Math.round(cost * r.rate * 100) / 100, fx_rate: r.rate, fx_date: r.date, fx_source: 'boi' };
+  } catch (e) {
+    console.warn('Exchange rate:', e.message);
+    const rate = Number((await one(pool, "SELECT value FROM settings WHERE key = 'eur_rate'"))?.value) || 3.8;
+    return { cost_ils: Math.round(cost * rate * 100) / 100, fx_rate: rate, fx_date: date, fx_source: 'manual' };
+  }
+}
+
+/** Lock costs that were entered before costs were locked: euros at the rate of the day they were done/opened. */
+export async function lockOldCosts() {
+  await pool.query("UPDATE tasks SET cost_ils = cost WHERE cost IS NOT NULL AND cost_ils IS NULL AND currency = 'ILS'");
+  const rows = await all(pool, `SELECT id, cost, COALESCE(completed_at, created_at::date)::text AS day FROM tasks
+    WHERE cost IS NOT NULL AND cost_ils IS NULL AND currency = 'EUR' ORDER BY day`);
+  if (!rows.length) return;
+  try {
+    await preloadRates(rows[0].day, rows[rows.length - 1].day);
+  } catch (e) {
+    console.warn(`Couldn't lock ${rows.length} old euro costs yet (will retry on next start):`, e.message);
+    return;
+  }
+  for (const r of rows) {
+    try {
+      const { rate, date } = await eurRateOn(r.day);
+      await pool.query(`UPDATE tasks SET cost_ils = $1, fx_rate = $2, fx_date = $3, fx_source = 'boi'
+        WHERE id = $4 AND cost_ils IS NULL`, [Math.round(r.cost * rate * 100) / 100, rate, date, r.id]);
+    } catch (e) {
+      console.warn(`Task ${r.id}: ${e.message}`);
+    }
+  }
+  console.log(`Locked ${rows.length} old euro costs at Bank of Israel rates`);
+}
+
+export async function createTask(body) {
   const fields = sanitize(body);
   if (!fields.title) throw new HttpError(400, 'חסרה כותרת למשימה');
+  if ('cost' in fields) Object.assign(fields, await lockCost(fields.cost, fields.currency ?? 'ILS'));
   const status = fields.status || 'new';
   delete fields.status;
   return tx(async (c) => {
@@ -183,11 +226,23 @@ export function createTask(body) {
   });
 }
 
-export function updateTask(id, body) {
+export async function updateTask(id, body) {
+  let lock = null;
+  if ('cost' in body || 'currency' in body) {
+    // Fetch the rate before the transaction, so a slow bank doesn't hold the write lock
+    const cur = await getTask(pool, id);
+    const f = sanitize(body);
+    const cost = 'cost' in f ? f.cost : cur?.cost;
+    const currency = 'currency' in f ? f.currency : cur?.currency;
+    if (cur && (cost !== cur.cost || currency !== cur.currency || (cost != null && cur.cost_ils == null))) {
+      lock = await lockCost(cost, currency);
+    }
+  }
   return tx(async (c) => {
     const task = await getTask(c, id);
     if (!task) throw new HttpError(404, 'משימה לא נמצאה');
     const fields = sanitize(body);
+    if (lock) Object.assign(fields, lock);
     const status = fields.status;
     delete fields.status;
     delete fields.parent_id; // moving between parents is not supported
