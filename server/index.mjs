@@ -119,18 +119,23 @@ const MIME = {
   '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json', '.webmanifest': 'application/manifest+json',
 };
 
-function serveStatic(req, res) {
+function serveStatic(pathname, res) {
   if (!fs.existsSync(DIST)) {
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
     return res.end('Frontend not built. Run "npm run build", or use "npm run dev" for development.');
   }
-  const urlPath = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+  let urlPath;
+  try {
+    urlPath = decodeURIComponent(pathname);
+  } catch {
+    throw new HttpError(400, 'Bad request');
+  }
   let file = path.join(DIST, urlPath);
   if (!file.startsWith(DIST) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
     file = path.join(DIST, 'index.html');
   }
   res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream' });
-  fs.createReadStream(file).pipe(res);
+  fs.createReadStream(file).on('error', () => res.destroy()).pipe(res);
 }
 
 function readBody(req, limit = 1e6) {
@@ -151,15 +156,23 @@ function readBody(req, limit = 1e6) {
 }
 
 const server = http.createServer(async (req, res) => {
-  const { pathname } = new URL(req.url, 'http://x');
   const json = (status, data, headers = {}) => {
+    if (res.headersSent) return res.end();
     res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', ...headers });
     res.end(JSON.stringify(data));
   };
-  // Health check for the host; deliberately doesn't touch the database so it can sleep
-  if (pathname === '/healthz') return json(200, { ok: true });
-  if (!pathname.startsWith('/api/')) return serveStatic(req, res);
+  // Everything, including parsing the address, stays inside the try: an error thrown from this
+  // async handler would otherwise be an unhandled rejection, which stops the whole server.
   try {
+    let pathname;
+    try {
+      pathname = new URL(req.url, 'http://x').pathname;
+    } catch {
+      throw new HttpError(400, 'Bad request');
+    }
+    // Health check for the host; deliberately doesn't touch the database so it can sleep
+    if (pathname === '/healthz') return json(200, { ok: true });
+    if (!pathname.startsWith('/api/')) return serveStatic(pathname, res);
     if (pathname === '/api/login' && req.method === 'POST') {
       return json(...login(req, (await readBody(req)).password));
     }

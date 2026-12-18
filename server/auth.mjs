@@ -37,18 +37,28 @@ function cookieHeader(req, value, maxAge) {
   return `${COOKIE}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure}`;
 }
 
-// Slow down password guessing: at most 10 failed attempts per IP per 15 minutes
+// Slow down password guessing: at most 10 failed attempts per IP per 15 minutes,
+// and at most 100 failed attempts in total per 15 minutes (in case IPs are faked).
 const failures = new Map();
 const WINDOW_MS = 15 * 60 * 1000;
-const clientIp = (req) => (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress;
+const PER_IP = 10;
+const GLOBAL = 100;
+let globalFails = { count: 0, since: 0 };
+
+// The proxy in front of the app (Render, nginx, Apache) puts the real visitor address last in
+// X-Forwarded-For. Earlier entries come from the visitor and can be faked, so they are ignored.
+const clientIp = (req) =>
+  (req.headers['x-forwarded-for'] || '').split(',').pop().trim() || req.socket.remoteAddress;
+
+const TOO_MANY = [429, { error: 'יותר מדי ניסיונות. נסו שוב בעוד כמה דקות' }];
 
 /** Returns [status, body, headers]. */
 export function login(req, password) {
   const ip = clientIp(req);
   const now = Date.now();
-  const f = failures.get(ip);
-  if (f && now - f.since > WINDOW_MS) failures.delete(ip);
-  if ((failures.get(ip)?.count ?? 0) >= 10) return [429, { error: 'יותר מדי ניסיונות. נסו שוב בעוד כמה דקות' }];
+  for (const [k, f] of failures) if (now - f.since > WINDOW_MS) failures.delete(k);
+  if (now - globalFails.since > WINDOW_MS) globalFails = { count: 0, since: now };
+  if (globalFails.count >= GLOBAL || (failures.get(ip)?.count ?? 0) >= PER_IP) return TOO_MANY;
 
   const given = crypto.createHash('sha256').update(String(password ?? '')).digest();
   const expected = crypto.createHash('sha256').update(PASSWORD).digest();
@@ -56,6 +66,7 @@ export function login(req, password) {
     const cur = failures.get(ip) || { count: 0, since: now };
     cur.count++;
     failures.set(ip, cur);
+    globalFails.count++;
     return [401, { error: 'סיסמה שגויה' }];
   }
   failures.delete(ip);
