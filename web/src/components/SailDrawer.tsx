@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from '../store';
 import { HOURS, KN, NM, Sail, STATUS_LABEL, Task, WEATHER, WIND_DIRS, WindDir } from '../types';
-import { fmtNum } from '../logic';
+import { capturePosition, fmtPosition, LOG_EVERY_MIN, mapUrl, setAutoLogSail, useAutoLogSail } from '../autolog';
+import { fmtNum, formatDate } from '../logic';
 import { api } from '../api';
 import { crewCsv, engineUsed, fmtDuration, fmtSailDate, nowLocal, sailMinutes, sailTitle } from '../sails';
 import { EditDate, EditNum, EditText } from './Fields';
@@ -37,6 +38,10 @@ export default function SailDrawer({ id, onSaved }: { id: number | 'new'; onSave
     [state.sails]);
   const photos = useMemo(() => (isNew ? [] : state.photos.filter((p) => p.sail_id === id)), [state.photos, id, isNew]);
   const faults = useMemo(() => (isNew ? [] : state.tasks.filter((t) => t.sail_id === id)), [state.tasks, id, isNew]);
+  const log = useMemo(() => (isNew ? [] : state.log.filter((e) => e.sail_id === id)), [state.log, id, isNew]);
+  const autoSail = useAutoLogSail();
+  const autoOn = !isNew && autoSail === id;
+  const [locating, setLocating] = useState(false);
 
   if (!isNew && !server) {
     return (
@@ -79,12 +84,31 @@ export default function SailDrawer({ id, onSaved }: { id: number | 'new'; onSave
     const sailId = await ensureSaved();
     if (!sailId) return;
     const preset: Partial<Task> = {
-      title, type: 'תקלה', priority: 2, sail_id: sailId,
+      title, type: 'תקלה', priority: 2, sail_id: sailId, fault_date: (s.depart_at || nowLocal()).slice(0, 10),
       description: `נמצא בהפלגה ${fmtSailDate(s.depart_at || null)}: ${sailTitle(s as Sail)}`,
     };
     setFault('');
     if (details) openTask('new', preset);
     else await run(() => api.createTask(preset), 'התקלה נפתחה');
+  };
+
+  const logNow = async () => {
+    const sailId = await ensureSaved();
+    if (!sailId) return;
+    setLocating(true);
+    const entry = await capturePosition();
+    await run(() => api.addLog(sailId, entry), entry.lat != null ? 'המיקום נרשם' : undefined);
+    if (entry.lat == null) toast(`${entry.note} — נרשמה השעה בלבד`, 'error');
+    setLocating(false);
+  };
+
+  const toggleAuto = async () => {
+    if (autoOn) { setAutoLogSail(null); toast('הרישום האוטומטי נעצר'); return; }
+    const sailId = await ensureSaved();
+    if (!sailId) return;
+    if (autoSail && autoSail !== sailId && !confirm('מכשיר זה כבר רושם מיקום להפלגה אחרת. לעבור להפלגה הזו?')) return;
+    setAutoLogSail(sailId);
+    toast(`ירשם מיקום כל ${LOG_EVERY_MIN} דקות`);
   };
 
   const mins = sailMinutes(s as Sail);
@@ -121,6 +145,18 @@ export default function SailDrawer({ id, onSaved }: { id: number | 'new'; onSave
             <button className="btn link small" onClick={() => patch({ to_place: s.from_place })}>↩ הלוך-חזור לאותו נמל</button>
           )}
 
+          <section className="drawer-section sail-times">
+            <h4><Icon name="clock" size={16} /> זמנים</h4>
+            <div className="form-grid dates">
+              <label className="field"><span>יציאה</span>
+                <EditDate time value={s.depart_at} onCommit={(v) => patch({ depart_at: v })} aria-label="יציאה" />
+              </label>
+              <label className="field"><span>הגעה</span>
+                <EditDate time value={s.arrive_at} min={s.depart_at || undefined} onCommit={(v) => patch({ arrive_at: v })} aria-label="הגעה" />
+              </label>
+            </div>
+          </section>
+
           {/* Summary strip */}
           {(mins != null || s.distance_nm != null || used != null) && (
             <div className="sail-summary">
@@ -131,17 +167,6 @@ export default function SailDrawer({ id, onSaved }: { id: number | 'new'; onSave
             </div>
           )}
 
-          <section className="drawer-section">
-            <h4><Icon name="clock" size={16} /> זמנים</h4>
-            <div className="form-grid dates">
-              <label className="field"><span>יציאה</span>
-                <EditDate time value={s.depart_at} onCommit={(v) => patch({ depart_at: v })} />
-              </label>
-              <label className="field"><span>הגעה</span>
-                <EditDate time value={s.arrive_at} min={s.depart_at || undefined} onCommit={(v) => patch({ arrive_at: v })} />
-              </label>
-            </div>
-          </section>
 
           <section className="drawer-section">
             <h4><Icon name="gauge" size={16} /> מנוע, מרחק ומהירות</h4>
@@ -224,7 +249,11 @@ export default function SailDrawer({ id, onSaved }: { id: number | 'new'; onSave
                   <li key={t.id}>
                     <button onClick={() => openTask(t.id)}>
                       <PriorityBadge p={t.priority} />
-                      <span className="grow">{t.title}</span>
+                      <span className="grow">
+                        {t.title}
+                        {t.solution && <span className="muted small fault-solution">פתרון: {t.solution}</span>}
+                      </span>
+                      {t.fault_date && <span className="muted small">{formatDate(t.fault_date)}</span>}
                       <span className={`status-pill st-${t.status}`}>{STATUS_LABEL[t.status]}</span>
                     </button>
                   </li>
@@ -237,6 +266,49 @@ export default function SailDrawer({ id, onSaved }: { id: number | 'new'; onSave
               {fault.trim() && <button className="btn small" onClick={() => addFault(false)}>פתיחה</button>}
               <button className="btn small" onClick={() => addFault(true)} title="פתיחת תקלה עם כל הפרטים">פרטים…</button>
             </div>
+          </section>
+
+          <section className="drawer-section">
+            <h4><Icon name="locate" size={16} /> יומן מיקום (GPS) {log.length > 0 && <span className="count">{log.length}</span>}</h4>
+            <div className="crew-actions">
+              <button className={`btn small ${autoOn ? 'primary' : ''}`} onClick={toggleAuto} aria-pressed={autoOn}>
+                {autoOn ? <><span className="live-dot" /> רישום כל חצי שעה פעיל · עצירה</> : <><Icon name="clock" size={14} /> רישום אוטומטי כל חצי שעה</>}
+              </button>
+              <button className="btn small" onClick={logNow} disabled={locating}>
+                <Icon name="locate" size={14} /> {locating ? 'מאתר…' : 'רישום מיקום עכשיו'}
+              </button>
+            </div>
+            {autoOn && (
+              <p className="muted small hint">נרשמים תאריך, שעה ומיקום GPS כל {LOG_EVERY_MIN} דקות כל עוד האפליקציה פתוחה במכשיר הזה.
+                אם המסך כבה, הרישום הבא ייעשה מיד כשחוזרים לאפליקציה. הרישום נעצר מעצמו אחרי שעת ההגעה.</p>
+            )}
+            {log.length > 0 && (
+              <ul className="log-list">
+                {log.map((e) => (
+                  <li key={e.id}>
+                    <span className="log-time" title={e.auto ? 'נרשם אוטומטית' : 'נרשם ידנית'}>
+                      {e.at.slice(0, 10) !== (s.depart_at || '').slice(0, 10) && <span className="muted small">{formatDate(e.at)} </span>}
+                      <b>{e.at.slice(11, 16)}</b>
+                      {e.auto && <Icon name="repeat" size={11} />}
+                    </span>
+                    <span className="log-pos">
+                      {e.lat != null && e.lon != null
+                        ? <a href={mapUrl(e.lat, e.lon)} target="_blank" rel="noopener noreferrer" dir="ltr"
+                            title={e.accuracy != null ? `דיוק ±${e.accuracy} מ׳` : undefined}>{fmtPosition(e.lat, e.lon)}</a>
+                        : <span className="muted small">ללא מיקום</span>}
+                      {e.speed_kn != null && <span className="muted small"> · {fmtNum(e.speed_kn)} {KN}</span>}
+                    </span>
+                    <EditText className="log-note" value={e.note} placeholder="הערה…"
+                      onCommit={(v) => run(() => api.updateLog(e.id, v))}
+                      onKeyDown={(ev) => ev.key === 'Enter' && (ev.target as HTMLElement).blur()} />
+                    <button className="icon-btn subtle" aria-label="מחיקת הרשומה"
+                      onClick={() => confirm('למחוק את הרשומה?') && run(() => api.deleteLog(e.id))}>
+                      <Icon name="close" size={14} />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
           </section>
 
           <section className="drawer-section">

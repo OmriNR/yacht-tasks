@@ -3,10 +3,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { pool, initSchema, seedIfEmpty, tx, all, one, ph, DATABASE_URL } from './db.mjs';
-import { HttpError, createTask, updateTask, deleteTask, setMeter, setSetting, fillMissingDue, lockOldCosts } from './tasks.mjs';
+import {
+  HttpError, createTask, updateTask, deleteTask, setMeter, setSetting, refreshEurRate, fillMissingDue, lockOldCosts,
+} from './tasks.mjs';
 import {
   createSail, updateSail, deleteSail, createCrew, updateCrew, deleteCrew, addPhoto, updatePhoto, deletePhoto, photoBytes,
-  sailState,
+  sailState, addLog, updateLog, deleteLog,
 } from './sails.mjs';
 import { AUTH_ENABLED, isAuthed, login, logoutHeaders } from './auth.mjs';
 
@@ -40,8 +42,33 @@ if (await seedIfEmpty()) console.log('Seeded database from data/seed.json');
 await tx((c) => fillMissingDue(c));
 // Needs the Bank of Israel, so it runs in the background instead of delaying startup
 lockOldCosts().catch((e) => console.warn('Locking old costs failed:', e.message));
+// Keep the app's euro rate at the latest Bank of Israel rate (a rate typed in by hand stays until the bank answers)
+const autoRate = () => refreshEurRate().catch(() => {});
+autoRate();
+setInterval(autoRate, 6 * 3600e3).unref();
 
 const INV_FIELDS = ['name', 'area', 'part_no', 'qty', 'min_qty', 'unit', 'price', 'notes'];
+
+/** Up to three shop links. Only http(s) addresses, so a link can never run script when clicked. */
+function shopLinks(list) {
+  if (!Array.isArray(list)) throw new HttpError(400, 'רשימת קישורים לא חוקית');
+  const out = [];
+  for (const raw of list) {
+    let v = String(raw ?? '').trim();
+    if (!v) continue;
+    if (!/^[a-z][a-z0-9+.-]*:/i.test(v)) v = `https://${v}`;
+    let u;
+    try {
+      u = new URL(v);
+    } catch {
+      throw new HttpError(400, `קישור לא חוקי: ${v}`);
+    }
+    if (!['http:', 'https:'].includes(u.protocol) || v.length > 2000) throw new HttpError(400, `קישור לא חוקי: ${v}`);
+    out.push(u.href);
+  }
+  if (out.length > 3) throw new HttpError(400, 'אפשר עד 3 קישורים');
+  return JSON.stringify(out);
+}
 
 function inventoryFields(body) {
   const out = {};
@@ -53,6 +80,7 @@ function inventoryFields(body) {
     if (typeof v === 'number' && Number.isNaN(v)) v = null;
     out[k] = v;
   }
+  if ('links' in body) out.links = shopLinks(body.links);
   if ('qty' in out && out.qty == null) out.qty = 0;
   if ('name' in out && !out.name.trim()) throw new HttpError(400, 'חסר שם פריט');
   return out;
@@ -71,7 +99,7 @@ async function state() {
     tasks,
     inventory,
     meters: Object.fromEntries(meters.map((m) => [m.key, { value: m.value, updated_at: m.updated_at }])),
-    settings: { eur_rate: Number(setting('eur_rate')) || 3.8 },
+    settings: { eur_rate: Number(setting('eur_rate')) || 3.8, eur_rate_date: setting('eur_rate_date') || null },
     ...diary,
   };
 }
@@ -83,10 +111,14 @@ const routes = [
   ['DELETE', /^\/api\/tasks\/(\d+)$/, ([id]) => deleteTask(Number(id))],
   ['PUT', /^\/api\/meters\/(\w+)$/, ([key], body) => setMeter(key, body.value)],
   ['PUT', /^\/api\/settings\/(\w+)$/, ([key], body) => setSetting(key, body.value)],
+  ['POST', /^\/api\/settings\/eur_rate\/refresh$/, () => refreshEurRate()],
   ['POST', /^\/api\/sails$/, (_, body) => createSail(body)],
   ['PATCH', /^\/api\/sails\/(\d+)$/, ([id], body) => updateSail(Number(id), body)],
   ['DELETE', /^\/api\/sails\/(\d+)$/, ([id]) => deleteSail(Number(id))],
   ['POST', /^\/api\/sails\/(\d+)\/photos$/, ([id], body) => addPhoto(Number(id), body)],
+  ['POST', /^\/api\/sails\/(\d+)\/log$/, ([id], body) => addLog(pool, Number(id), body)],
+  ['PATCH', /^\/api\/log\/(\d+)$/, ([id], body) => updateLog(pool, Number(id), body)],
+  ['DELETE', /^\/api\/log\/(\d+)$/, ([id]) => deleteLog(pool, Number(id))],
   ['PATCH', /^\/api\/photos\/(\d+)$/, ([id], body) => updatePhoto(pool, Number(id), body)],
   ['DELETE', /^\/api\/photos\/(\d+)$/, ([id]) => deletePhoto(Number(id))],
   ['POST', /^\/api\/crew$/, (_, body) => createCrew(pool, body)],

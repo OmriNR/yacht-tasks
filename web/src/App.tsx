@@ -8,15 +8,19 @@ import Maintenance from './components/Maintenance';
 import Inventory from './components/Inventory';
 import Reports from './components/Reports';
 import Sails from './components/Sails';
+import Faults from './components/Faults';
+import { AutoLogger } from './autolog';
+import { todayIso } from './logic';
 import SailDrawer from './components/SailDrawer';
 import TaskDrawer from './components/TaskDrawer';
 import { Icon } from './components/Icon';
 
-export type Tab = 'board' | 'list' | 'maint' | 'sails' | 'inv' | 'reports';
+export type Tab = 'board' | 'list' | 'maint' | 'faults' | 'sails' | 'inv' | 'reports';
 export const TABS: { key: Tab; label: string; icon: string }[] = [
   { key: 'board', label: 'לוח', icon: 'board' },
   { key: 'list', label: 'כל המשימות', icon: 'list' },
   { key: 'maint', label: 'תחזוקה', icon: 'repeat' },
+  { key: 'faults', label: 'תקלות', icon: 'alert' },
   { key: 'sails', label: 'הפלגות', icon: 'sail' },
   { key: 'inv', label: 'מלאי', icon: 'box' },
   { key: 'reports', label: 'דוחות', icon: 'chart' },
@@ -101,14 +105,16 @@ export default function App() {
               {route.tab === 'board' && <Board />}
               {route.tab === 'list' && <ListView />}
               {route.tab === 'maint' && <Maintenance />}
+              {route.tab === 'faults' && <Faults />}
               {route.tab === 'sails' && <Sails />}
               {route.tab === 'inv' && <Inventory />}
               {route.tab === 'reports' && <Reports />}
             </main>
             {route.tab !== 'inv' && route.tab !== 'reports' && (
-              <button className="fab" aria-label={route.tab === 'sails' ? 'הפלגה חדשה' : 'משימה חדשה'}
+              <button className="fab" aria-label={route.tab === 'sails' ? 'הפלגה חדשה' : route.tab === 'faults' ? 'תקלה חדשה' : 'משימה חדשה'}
                 onClick={() => route.tab === 'sails' ? openSail('new')
-                  : openTask('new', route.tab === 'maint' ? { rec_every: 1, rec_unit: 'years', type: 'תחזוקה', priority: 3 } : undefined)}>
+                  : openTask('new', route.tab === 'maint' ? { rec_every: 1, rec_unit: 'years', type: 'תחזוקה', priority: 3 }
+                    : route.tab === 'faults' ? { type: 'תקלה', priority: 2, fault_date: todayIso() } : undefined)}>
                 <Icon name="plus" />
               </button>
             )}
@@ -120,6 +126,7 @@ export default function App() {
                 </button>
               ))}
             </nav>
+            <AutoLogger />
             {route.sail != null && <SailDrawer key={String(route.sail)} id={route.sail} onSaved={showSavedSail} />}
             {route.task != null && <TaskDrawer key={String(route.task)} id={route.task} preset={preset} />}
           </div>

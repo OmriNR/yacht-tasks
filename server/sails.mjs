@@ -115,7 +115,7 @@ function crewFields(body) {
     if (!out.name) throw new HttpError(400, 'חסר שם');
     if (!NAME_RE.test(out.name)) throw new HttpError(400, 'את השם יש לכתוב באנגלית, כמו בדרכון');
   }
-  for (const k of ['passport_no', 'passport_country', 'phone']) {
+  for (const k of ['passport_no', 'passport_country', 'phone', 'phone2']) {
     if (k in body) out[k] = String(body[k] ?? '').trim();
   }
   if ('passport_no' in out) out.passport_no = out.passport_no.toUpperCase().replace(/\s+/g, '');
@@ -207,16 +207,46 @@ export async function photoBytes(pool, id, thumb) {
   return row.data;
 }
 
+const finite = (v, lo, hi) => {
+  if (v === '' || v == null) return null;
+  const n = Number(v);
+  return Number.isFinite(n) && n >= lo && n <= hi ? n : null;
+};
+
+/** A position-log entry: the boat-local time, and the GPS fix when there was one. */
+export async function addLog(pool, sailId, body) {
+  const at = String(body.at || '');
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(at)) throw new HttpError(400, 'זמן לא חוקי');
+  const lat = finite(body.lat, -90, 90), lon = finite(body.lon, -180, 180);
+  if ((lat == null) !== (lon == null)) throw new HttpError(400, 'מיקום לא חוקי');
+  const sail = await one(pool, 'SELECT id FROM sails WHERE id = $1', [sailId]);
+  if (!sail) throw new HttpError(404, 'ההפלגה לא נמצאה');
+  return one(pool, `INSERT INTO sail_log (sail_id, at, lat, lon, accuracy, speed_kn, course, note, auto)
+    VALUES (${ph(9)}) RETURNING *`, [sailId, at, lat, lon, finite(body.accuracy, 0, 1e6), finite(body.speed_kn, 0, 200),
+    finite(body.course, 0, 360), String(body.note ?? '').slice(0, 2000), !!body.auto]);
+}
+
+export async function updateLog(pool, id, body) {
+  const row = await one(pool, 'UPDATE sail_log SET note = $1 WHERE id = $2 RETURNING *', [String(body.note ?? '').slice(0, 2000), id]);
+  if (!row) throw new HttpError(404, 'הרשומה לא נמצאה');
+  return row;
+}
+
+export async function deleteLog(pool, id) {
+  await pool.query('DELETE FROM sail_log WHERE id = $1', [id]);
+}
+
 /** Everything the diary screens need, without the image bytes. */
 export async function sailState(pool) {
-  const [sails, crew, links, photos] = await Promise.all([
+  const [sails, crew, links, photos, log] = await Promise.all([
     all(pool, 'SELECT * FROM sails ORDER BY depart_at DESC NULLS FIRST, id DESC'),
     all(pool, 'SELECT * FROM crew ORDER BY name'),
     all(pool, 'SELECT sc.sail_id, sc.crew_id, c.role FROM sail_crew sc JOIN crew c ON c.id = sc.crew_id'),
     all(pool, 'SELECT id, sail_id, width, height, caption, created_at FROM sail_photos ORDER BY id'),
+    all(pool, 'SELECT * FROM sail_log ORDER BY at, id'),
   ]);
   for (const s of sails) {
     s.crew = links.filter((l) => l.sail_id === s.id).map(({ crew_id, role }) => ({ crew_id, role }));
   }
-  return { sails, crew, photos };
+  return { sails, crew, photos, log };
 }

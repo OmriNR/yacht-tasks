@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useStore } from '../store';
 import {
-  Currency, CURRENCY_SYMBOL, EVENT_LABEL, HOURS, NM, PRIORITIES, RecEvent, RecUnit, STATUSES, Status, Task, TYPES, UNIT_LABEL,
+  Currency, CURRENCY_SYMBOL, EVENT_LABEL, HOURS, isFault, NM, PRIORITIES, RecEvent, RecUnit, STATUSES, Status, Task, TYPES,
+  UNIT_LABEL,
 } from '../types';
 import { fmtMoney, fmtNum, formatDate, isRecurring, todayIso } from '../logic';
 import { api } from '../api';
 import { Icon } from './Icon';
 import { DueBadge } from './TaskCard';
-import { EditDate, EditNum, EditText } from './Fields';
+import { DateInput, EditDate, EditNum, EditText } from './Fields';
 import { fmtSailDate, sailTitle } from '../sails';
 
 type Draft = Partial<Task>;
@@ -80,6 +81,7 @@ export default function TaskDrawer({ id, preset }: { id: number | 'new'; preset?
     run(() => api.updateTask(id as number, fields), fields.status === 'done' ? 'כל הכבוד! המשימה הושלמה' : undefined);
   };
 
+  const fault = isFault(t as Task);
   const openSubs = subs.some((s) => s.status !== 'done');
   const recurring = isRecurring(t as Task);
   const recMode = t.rec_event ? 'event' : recurring ? 'usage' : 'none';
@@ -154,7 +156,7 @@ export default function TaskDrawer({ id, preset }: { id: number | 'new'; preset?
               <Icon name="sail" size={14} /> נמצאה בהפלגה: {sailTitle(sail)}{sail.depart_at && ` · ${fmtSailDate(sail.depart_at)}`}
             </button>
           )}
-          <EditText className="title-input" multiline rows={1} value={t.title || ''} placeholder="מה צריך לעשות?"
+          <EditText className="title-input" multiline rows={1} value={t.title || ''} placeholder={fault ? 'תיאור התקלה' : 'מה צריך לעשות?'}
             autoFocus={isNew} onCommit={(v) => v.trim() ? patch({ title: v.trim() }) : toast('הכותרת לא יכולה להיות ריקה', 'error')}
             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); (e.target as HTMLElement).blur(); } }} />
 
@@ -223,8 +225,33 @@ export default function TaskDrawer({ id, preset }: { id: number | 'new'; preset?
             )}
           </div>
 
+          {fault && !parent && (
+            <section className="drawer-section fault-section">
+              <h4><Icon name="alert" size={16} /> פרטי התקלה</h4>
+              <div className="form-grid">
+                <label className="field"><span>תאריך התקלה</span>
+                  <EditDate value={t.fault_date ?? (isNew ? null : t.created_at?.slice(0, 10))} max={todayIso()}
+                    onCommit={(v) => patch({ fault_date: v })} aria-label="תאריך התקלה" />
+                </label>
+                <label className="field"><span>נמצאה בהפלגה</span>
+                  <select value={t.sail_id ?? ''} onChange={(e) => patch({ sail_id: e.target.value ? Number(e.target.value) : null })}>
+                    <option value="">— לא בהפלגה —</option>
+                    {state.sails.map((x) => (
+                      <option key={x.id} value={x.id}>{[fmtSailDate(x.depart_at), sailTitle(x)].filter(Boolean).join(' · ')}</option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              <label className="field">
+                <span>פתרון התקלה</span>
+                <EditText multiline rows={3} value={t.solution || ''} placeholder="מה נעשה כדי לתקן? חלקים, מי תיקן…"
+                  onCommit={(v) => patch({ solution: v })} />
+              </label>
+            </section>
+          )}
+
           <label className="field">
-            <span>תיאור / הערות</span>
+            <span>{fault ? 'פרטים נוספים' : 'תיאור / הערות'}</span>
             <EditText multiline rows={3} value={t.description || ''} placeholder="פרטים, מק״טים, קישורים…"
               onCommit={(v) => patch({ description: v })} />
           </label>
@@ -300,7 +327,7 @@ export default function TaskDrawer({ id, preset }: { id: number | 'new'; preset?
                       <div className="form-grid">
                         {!!t.rec_every && (
                           <label className="field"><span>תאריך</span>
-                            <input type="date" max={todayIso()} value={last.date} onChange={(e) => setLast({ ...last, date: e.target.value })} />
+                            <DateInput max={todayIso()} value={last.date} onChange={(v) => setLast((l) => ({ ...l, date: v }))} aria-label="בוצע לאחרונה" />
                           </label>
                         )}
                         {!!t.rec_hours && (

@@ -6,6 +6,7 @@ import { api } from '../api';
 import { usePersisted } from './Board';
 import Modal from './Modal';
 import { Icon } from './Icon';
+import { DateInput } from './Fields';
 
 type Range = '12m' | 'year' | 'lastyear' | 'all' | 'custom';
 type Group = 'month' | 'year';
@@ -148,24 +149,45 @@ function SpendChart({ buckets, currency, selected, onSelect }: {
 function RateDialog({ onClose }: { onClose: () => void }) {
   const { state, run } = useStore();
   const [val, setVal] = useState(String(state.settings.eur_rate));
+  const [fetching, setFetching] = useState(true);
+  const touched = useRef(false);
+
+  // Opening the dialog fetches today's representative rate from the Bank of Israel and saves it
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      const r = await run(() => api.refreshEurRate());
+      if (!live) return;
+      setFetching(false);
+      if (r && !touched.current) setVal(String(r.rate));
+    })();
+    return () => { live = false; };
+  }, [run]);
+
   const save = async () => {
     const n = Number(val);
     if (!(n > 0)) return;
-    await run(() => api.setSetting('eur_rate', n), 'השער עודכן');
+    if (n !== state.settings.eur_rate) await run(() => api.setSetting('eur_rate', n), 'השער עודכן');
     onClose();
   };
+  const date = state.settings.eur_rate_date;
   return (
     <Modal title="שער האירו" onClose={onClose}>
       <label className="field">
         <span>כמה ₪ שווה €1</span>
-        <input type="number" inputMode="decimal" step="0.01" autoFocus value={val} onChange={(e) => setVal(e.target.value)}
+        <input type="number" inputMode="decimal" step="0.0001" autoFocus value={val}
+          onChange={(e) => { touched.current = true; setVal(e.target.value); }}
           onKeyDown={(e) => e.key === 'Enter' && save()} />
       </label>
-      <p className="muted small">עלויות באירו ננעלות בשקלים לפי השער היציג של בנק ישראל ביום ההזנה. השער כאן משמש רק להצגת
+      <p className="muted small">
+        {fetching ? 'מעדכן מבנק ישראל…'
+          : date ? `השער היציג של בנק ישראל מ-${formatDate(date)} (מתעדכן אוטומטית)` : 'השער הוזן ידנית'}
+      </p>
+      <p className="muted small">עלויות באירו ננעלות בשקלים לפי השער היציג של בנק ישראל ביום ההזנה. השער כאן משמש להצגת
         עלויות בשקלים באירו, וכגיבוי כשאין חיבור לבנק ישראל.</p>
       <div className="modal-actions">
-        <button className="btn primary" onClick={save}>שמירה</button>
-        <button className="btn" onClick={onClose}>ביטול</button>
+        <button className="btn primary" onClick={save} disabled={fetching}>{fetching ? 'מעדכן…' : 'אישור'}</button>
+        <button className="btn" onClick={onClose}>סגירה</button>
       </div>
     </Modal>
   );
@@ -231,9 +253,9 @@ export default function Reports() {
         </select>
         {p.range === 'custom' && (
           <>
-            <input type="date" className="date-filter" value={p.from} max={p.to || undefined} onChange={(e) => set('from', e.target.value)} aria-label="מתאריך" />
+            <DateInput className="date-filter" value={p.from} max={p.to || undefined} onChange={(v) => set('from', v)} aria-label="מתאריך" />
             <span className="muted">עד</span>
-            <input type="date" className="date-filter" value={p.to} min={p.from || undefined} onChange={(e) => set('to', e.target.value)} aria-label="עד תאריך" />
+            <DateInput className="date-filter" value={p.to} min={p.from || undefined} onChange={(v) => set('to', v)} aria-label="עד תאריך" />
           </>
         )}
         <select value={p.area} onChange={(e) => set('area', e.target.value)} className={p.area ? 'on' : ''} aria-label="מדור">
@@ -273,7 +295,7 @@ export default function Reports() {
           <button className="stat rate" onClick={() => setRateOpen(true)} title="עדכון שער">
             <span className="muted small">שער המרה</span>
             <b>€1 = ₪{state.settings.eur_rate}</b>
-            <span className="muted small">לחצו לעדכון</span>
+            <span className="muted small">{state.settings.eur_rate_date ? `בנק ישראל, ${formatDate(state.settings.eur_rate_date)}` : 'הוזן ידנית'} · לחצו לעדכון</span>
           </button>
         )}
       </div>

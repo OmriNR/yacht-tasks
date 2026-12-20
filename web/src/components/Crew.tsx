@@ -4,6 +4,7 @@ import { CrewMember, CrewRole, ROLE_LABEL, Sail } from '../types';
 import { api } from '../api';
 import { COUNTRIES, ENGLISH_NAME, initials } from '../sails';
 import { Icon } from './Icon';
+import { DateInput } from './Fields';
 import Modal from './Modal';
 
 type Participant = Sail['crew'][number];
@@ -139,7 +140,7 @@ export function CrewDialog({ person, onClose, onCreated }: {
   const { run, toast } = useStore();
   const [f, setF] = useState({
     name: person?.name || '', passport_no: person?.passport_no || '', passport_country: person?.passport_country || '',
-    birth_year: person?.birth_year ? String(person.birth_year) : '', phone: person?.phone || '',
+    birth_year: person?.birth_year ? String(person.birth_year) : '', phone: person?.phone || '', phone2: person?.phone2 || '',
     passport_expiry: person?.passport_expiry || '', role: person?.role || ('crew' as CrewRole),
   });
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value });
@@ -187,7 +188,7 @@ export function CrewDialog({ person, onClose, onCreated }: {
         </label>
         <label className="field">
           <span>תוקף הדרכון</span>
-          <input type="date" value={f.passport_expiry} onChange={set('passport_expiry')} />
+          <DateInput value={f.passport_expiry} onChange={(v) => setF((x) => ({ ...x, passport_expiry: v }))} aria-label="תוקף הדרכון" />
           {expiryWarning && <span className="danger-text small">{expiryWarning}</span>}
         </label>
         <label className="field">
@@ -197,6 +198,10 @@ export function CrewDialog({ person, onClose, onCreated }: {
         <label className="field">
           <span>טלפון (לא חובה)</span>
           <input dir="ltr" type="tel" value={f.phone} onChange={set('phone')} />
+        </label>
+        <label className="field">
+          <span>טלפון נוסף (לא חובה)</span>
+          <input dir="ltr" type="tel" value={f.phone2} onChange={set('phone2')} placeholder="איש קשר לחירום, עבודה…" />
         </label>
       </div>
       <div className="modal-actions">

@@ -35,6 +35,10 @@ export interface Task {
   done_hours: number | null;
   done_nm: number | null;
   sail_id: number | null;
+  /** For faults: the day the fault happened (falls back to created_at) */
+  fault_date: string | null;
+  /** For faults: how it was fixed */
+  solution: string;
 }
 
 export interface InventoryItem {
@@ -47,6 +51,8 @@ export interface InventoryItem {
   unit: string;
   price: number | null;
   notes: string;
+  /** Up to three links to shops that sell the part */
+  links: string[];
 }
 
 export type MeterKey = 'engine_hours' | 'nm';
@@ -55,6 +61,8 @@ export type Meters = Record<MeterKey, { value: number | null; updated_at: string
 export interface Settings {
   /** Shekels per euro, used to add up costs in different currencies */
   eur_rate: number;
+  /** The day of the Bank of Israel rate in eur_rate; null when it was typed in by hand */
+  eur_rate_date: string | null;
 }
 
 export type WindDir = 'N' | 'NE' | 'E' | 'SE' | 'S' | 'SW' | 'W' | 'NW';
@@ -93,6 +101,7 @@ export interface CrewMember {
   passport_country: string;
   birth_year: number | null;
   phone: string;
+  phone2: string;
   /** Always the same role on every sail */
   role: CrewRole;
   passport_expiry: string | null;
@@ -107,6 +116,23 @@ export interface SailPhoto {
   created_at: string;
 }
 
+export interface SailLogEntry {
+  id: number;
+  sail_id: number;
+  /** Local wall-clock time, 'YYYY-MM-DDTHH:MM' */
+  at: string;
+  lat: number | null;
+  lon: number | null;
+  /** Metres */
+  accuracy: number | null;
+  speed_kn: number | null;
+  /** Degrees from north */
+  course: number | null;
+  note: string;
+  /** Written by the half-hourly automatic log */
+  auto: boolean;
+}
+
 export interface AppState {
   tasks: Task[];
   inventory: InventoryItem[];
@@ -115,6 +141,7 @@ export interface AppState {
   sails: Sail[];
   crew: CrewMember[];
   photos: SailPhoto[];
+  log: SailLogEntry[];
 }
 
 export const WIND_DIRS: { key: WindDir; label: string; deg: number }[] = [
@@ -158,6 +185,7 @@ export const TYPES: { name: string; priority: number }[] = [
   { name: 'תקלה חמורה', priority: 1 },
   { name: 'תקלה', priority: 2 },
   { name: 'בטיחות', priority: 2 },
+  { name: 'תקלה קלה', priority: 3 },
   { name: 'תחזוקה', priority: 3 },
   { name: 'החלפה', priority: 3 },
   { name: 'בדיקה', priority: 3 },
@@ -168,6 +196,10 @@ export const TYPES: { name: string; priority: number }[] = [
   { name: 'אסטטיקה', priority: 4 },
   { name: 'אחר', priority: 4 },
 ];
+
+/** Task types that are faults: they show in the fault log, with a fault date and a solution */
+export const FAULT_TYPES = ['תקלה חמורה', 'בטיחות', 'תקלה', 'תקלה קלה'];
+export const isFault = (t: Pick<Task, 'type'>) => FAULT_TYPES.includes(t.type);
 
 export const UNIT_LABEL: Record<RecUnit, string> = { days: 'ימים', weeks: 'שבועות', months: 'חודשים', years: 'שנים' };
 export const EVENT_LABEL: Record<RecEvent, string> = {

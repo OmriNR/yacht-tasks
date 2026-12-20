@@ -9,7 +9,8 @@ export class HttpError extends Error {
 }
 
 const EDITABLE = ['title', 'description', 'area', 'type', 'priority', 'status', 'due_date', 'due_hours', 'due_nm',
-  'rec_every', 'rec_unit', 'rec_hours', 'rec_nm', 'rec_event', 'cost', 'currency', 'completed_at', 'parent_id', 'sail_id'];
+  'rec_every', 'rec_unit', 'rec_hours', 'rec_nm', 'rec_event', 'cost', 'currency', 'completed_at', 'parent_id', 'sail_id',
+  'fault_date', 'solution'];
 
 const nowIso = () => new Date().toISOString();
 const today = () => {
@@ -52,6 +53,10 @@ function sanitize(patch) {
   if ('title' in out && !String(out.title || '').trim()) throw new HttpError(400, 'חסרה כותרת למשימה');
   if ('status' in out && !['new', 'in_progress', 'done'].includes(out.status)) throw new HttpError(400, 'סטטוס לא חוקי');
   if ('description' in out && out.description == null) out.description = '';
+  if ('solution' in out) out.solution = out.solution == null ? '' : String(out.solution);
+  for (const k of ['due_date', 'completed_at', 'fault_date']) {
+    if (out[k] != null && !/^\d{4}-\d{2}-\d{2}$/.test(String(out[k]).slice(0, 10))) throw new HttpError(400, 'תאריך לא חוקי');
+  }
   if ('currency' in out && !['ILS', 'EUR'].includes(out.currency)) throw new HttpError(400, 'מטבע לא חוקי');
   return out;
 }
@@ -285,5 +290,25 @@ export async function setSetting(key, value) {
   if (key !== 'eur_rate') throw new HttpError(400, 'הגדרה לא מוכרת');
   const v = Number(value);
   if (!Number.isFinite(v) || v <= 0) throw new HttpError(400, 'ערך לא חוקי');
-  await tx((c) => c.query('UPDATE settings SET value = $1 WHERE key = $2', [String(v), key]));
+  await tx(async (c) => {
+    await c.query('UPDATE settings SET value = $1 WHERE key = $2', [String(v), key]);
+    // Typed in by hand: no longer the bank's rate of a given day
+    await c.query("UPDATE settings SET value = '' WHERE key = 'eur_rate_date'");
+  });
+}
+
+/** Set the app's euro rate to the latest Bank of Israel representative rate. */
+export async function refreshEurRate() {
+  let r;
+  try {
+    r = await eurRateOn(today());
+  } catch (e) {
+    console.warn('Exchange rate:', e.message);
+    throw new HttpError(502, 'אין חיבור לבנק ישראל כרגע. אפשר להזין את השער ידנית.');
+  }
+  await tx(async (c) => {
+    await c.query("UPDATE settings SET value = $1 WHERE key = 'eur_rate'", [String(r.rate)]);
+    await c.query("UPDATE settings SET value = $1 WHERE key = 'eur_rate_date'", [r.date]);
+  });
+  return r;
 }

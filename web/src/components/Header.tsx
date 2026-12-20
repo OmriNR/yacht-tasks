@@ -6,10 +6,12 @@ import { fmtNum, formatDate } from '../logic';
 import { api } from '../api';
 import { Icon } from './Icon';
 import Modal from './Modal';
+import { useAutoLogSail } from '../autolog';
 
 export default function Header({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => void }) {
-  const { state } = useStore();
+  const { state, openSail } = useStore();
   const [editing, setEditing] = useState<MeterKey | null>(null);
+  const logging = useAutoLogSail();
   const m = state.meters;
   return (
     <header className="header">
@@ -26,6 +28,11 @@ export default function Header({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => 
         ))}
       </nav>
       <div className="meters">
+        {logging && (
+          <button className="gps-chip" onClick={() => openSail(logging)} title="רישום מיקום אוטומטי פעיל — לחיצה פותחת את ההפלגה">
+            <span className="live-dot" /> GPS
+          </button>
+        )}
         <MeterChip icon="gauge" label="שעות מנוע" unit={HOURS} value={m.engine_hours.value} onClick={() => setEditing('engine_hours')} />
         <MeterChip icon="wave" label="מיילים ימיים" unit={NM} value={m.nm.value} onClick={() => setEditing('nm')} />
       </div>

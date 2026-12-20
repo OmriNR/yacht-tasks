@@ -1,4 +1,4 @@
-import type { AppState, CrewMember, InventoryItem, MeterKey, Sail, SailPhoto, Task } from './types';
+import type { AppState, CrewMember, InventoryItem, MeterKey, Sail, SailLogEntry, SailPhoto, Task } from './types';
 
 /** Thrown when the server wants the user to log in (again). */
 export class AuthError extends Error {}
@@ -24,6 +24,7 @@ export const api = {
   deleteTask: (id: number) => req('DELETE', `/api/tasks/${id}`),
   setMeter: (key: MeterKey, value: number) => req('PUT', `/api/meters/${key}`, { value }),
   setSetting: (key: 'eur_rate', value: number) => req('PUT', `/api/settings/${key}`, { value }),
+  refreshEurRate: () => req<{ rate: number; date: string }>('POST', '/api/settings/eur_rate/refresh'),
   createItem: (i: Partial<InventoryItem>) => req<InventoryItem>('POST', '/api/inventory', i),
   updateItem: (id: number, patch: Partial<InventoryItem>) => req<InventoryItem>('PATCH', `/api/inventory/${id}`, patch),
   deleteItem: (id: number) => req('DELETE', `/api/inventory/${id}`),
@@ -34,6 +35,9 @@ export const api = {
     req<SailPhoto>('POST', `/api/sails/${sailId}/photos`, p),
   updatePhoto: (id: number, caption: string) => req<SailPhoto>('PATCH', `/api/photos/${id}`, { caption }),
   deletePhoto: (id: number) => req('DELETE', `/api/photos/${id}`),
+  addLog: (sailId: number, e: Partial<SailLogEntry>) => req<SailLogEntry>('POST', `/api/sails/${sailId}/log`, e),
+  updateLog: (id: number, note: string) => req<SailLogEntry>('PATCH', `/api/log/${id}`, { note }),
+  deleteLog: (id: number) => req('DELETE', `/api/log/${id}`),
   createCrew: (c: Partial<CrewMember>) => req<CrewMember>('POST', '/api/crew', c),
   updateCrew: (id: number, patch: Partial<CrewMember>) => req<CrewMember>('PATCH', `/api/crew/${id}`, patch),
   deleteCrew: (id: number) => req('DELETE', `/api/crew/${id}`),

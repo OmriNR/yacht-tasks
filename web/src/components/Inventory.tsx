@@ -47,6 +47,12 @@ export default function Inventory() {
                       {i.part_no && <span className="mono small">{i.part_no}</span>}
                       {i.price != null && <span className="muted small">{INVENTORY_CURRENCY}{i.price}</span>}
                       {i.notes && <span className="muted small ellipsis">{i.notes}</span>}
+                      {(i.links || []).map((url) => (
+                        <a key={url} className="shop-link" href={url} target="_blank" rel="noopener noreferrer"
+                          onClick={(e) => e.stopPropagation()} title={url}>
+                          <Icon name="link" size={12} />{hostOf(url)}
+                        </a>
+                      ))}
                     </div>
                   </div>
                   <div className="stepper" onClick={(e) => e.stopPropagation()}>
@@ -66,14 +72,24 @@ export default function Inventory() {
   );
 }
 
+/** The shop's name from a link, e.g. "amazon.com" */
+const hostOf = (url: string) => {
+  try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return url; }
+};
+
+const LINK_SLOTS = 3;
+
 function ItemDialog({ item, onClose }: { item: Partial<InventoryItem>; onClose: () => void }) {
   const { run, areas } = useStore();
   const [f, setF] = useState<Partial<InventoryItem>>(item);
+  const [links, setLinks] = useState<string[]>(() =>
+    Array.from({ length: LINK_SLOTS }, (_, i) => item.links?.[i] || ''));
   const set = (k: keyof InventoryItem) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
     setF({ ...f, [k]: e.target.value });
   const save = async () => {
     if (!f.name?.trim()) return;
-    const r = await run(() => (f.id ? api.updateItem(f.id, f) : api.createItem(f)), 'נשמר');
+    const body = { ...f, links: links.map((l) => l.trim()).filter(Boolean) };
+    const r = await run(() => (f.id ? api.updateItem(f.id!, body) : api.createItem(body)), 'נשמר');
     if (r) onClose();
   };
   const del = async () => {
@@ -94,6 +110,20 @@ function ItemDialog({ item, onClose }: { item: Partial<InventoryItem>; onClose: 
         <label className="field"><span>מינימום במלאי</span><input type="number" inputMode="decimal" value={f.min_qty ?? ''} onChange={set('min_qty')} /></label>
         <label className="field"><span>מחיר ({INVENTORY_CURRENCY})</span><input type="number" inputMode="decimal" value={f.price ?? ''} onChange={set('price')} /></label>
         <label className="field full"><span>הערות</span><textarea rows={2} value={f.notes ?? ''} onChange={set('notes')} /></label>
+        <div className="field full">
+          <span>איפה לקנות (קישורים)</span>
+          {links.map((l, i) => (
+            <div key={i} className="link-input">
+              <input dir="ltr" type="url" inputMode="url" placeholder="https://…" value={l} aria-label={`קישור ${i + 1}`}
+                onChange={(e) => setLinks(links.map((x, j) => (j === i ? e.target.value : x)))} />
+              {/^https?:\/\//i.test(l.trim()) && (
+                <a className="icon-btn subtle" href={l.trim()} target="_blank" rel="noopener noreferrer" title="פתיחה" aria-label="פתיחת הקישור">
+                  <Icon name="link" size={16} />
+                </a>
+              )}
+            </div>
+          ))}
+        </div>
       </div>
       <datalist id="areas-list">{areas.map((a) => <option key={a} value={a} />)}</datalist>
       <div className="modal-actions">
