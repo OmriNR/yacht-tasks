@@ -1,4 +1,4 @@
-import type { AppState, CrewMember, InventoryItem, MeterKey, Sail, SailLogEntry, SailPhoto, Task } from './types';
+import type { AppState, CrewMember, InventoryItem, MeterKey, Sail, SailLogEntry, SailPhoto, Task, VoyageRow } from './types';
 
 /** Thrown when the server wants the user to log in (again). */
 export class AuthError extends Error {}
@@ -28,8 +28,13 @@ export const api = {
   createItem: (i: Partial<InventoryItem>) => req<InventoryItem>('POST', '/api/inventory', i),
   updateItem: (id: number, patch: Partial<InventoryItem>) => req<InventoryItem>('PATCH', `/api/inventory/${id}`, patch),
   deleteItem: (id: number) => req('DELETE', `/api/inventory/${id}`),
-  createSail: (s: Partial<Sail>) => req<Sail>('POST', '/api/sails', s),
+  updateVoyage: (id: number, patch: { title: string }) => req<VoyageRow>('PATCH', `/api/voyages/${id}`, patch),
+  deleteVoyage: (id: number) => req('DELETE', `/api/voyages/${id}`),
+  /** Without a voyage_id, a new voyage (with this title) is created for the leg */
+  createSail: (s: Partial<Sail> & { title?: string }) => req<Sail>('POST', '/api/sails', s),
   updateSail: (id: number, patch: Partial<Sail>) => req<Sail>('PATCH', `/api/sails/${id}`, patch),
+  /** Move a leg to another voyage, or to a new one of its own */
+  moveSail: (id: number, voyage_id: number | 'new') => req<Sail>('PATCH', `/api/sails/${id}`, { voyage_id }),
   deleteSail: (id: number) => req('DELETE', `/api/sails/${id}`),
   addPhoto: (sailId: number, p: { image: string; thumb: string; width: number; height: number }) =>
     req<SailPhoto>('POST', `/api/sails/${sailId}/photos`, p),

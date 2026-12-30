@@ -1,6 +1,7 @@
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { api, AuthError } from './api';
 import Login from './components/Login';
+import { buildVoyages, Voyage } from './sails';
 import type { AppState, Task } from './types';
 
 interface Store {
@@ -10,9 +11,11 @@ interface Store {
   toast: (msg: string, kind?: 'ok' | 'error') => void;
   openTask: (id: number | 'new', preset?: Partial<Task>) => void;
   closeTask: () => void;
-  openSail: (id: number | 'new') => void;
+  openSail: (id: number | 'new', voyageId?: number) => void;
   closeSail: () => void;
   areas: string[];
+  /** Voyages with their legs, latest first */
+  voyages: Voyage[];
 }
 
 const Ctx = createContext<Store | null>(null);
@@ -24,7 +27,7 @@ export function StoreProvider({ children, onOpenTask, onCloseTask, onOpenSail, o
   children: (state: AppState | null, error: string | null) => ReactNode;
   onOpenTask: (id: number | 'new', preset?: Partial<Task>) => void;
   onCloseTask: () => void;
-  onOpenSail: (id: number | 'new') => void;
+  onOpenSail: (id: number | 'new', voyageId?: number) => void;
   onCloseSail: () => void;
 }) {
   const [state, setState] = useState<AppState | null>(null);
@@ -80,9 +83,11 @@ export function StoreProvider({ children, onOpenTask, onCloseTask, onOpenSail, o
     return [...s].filter(Boolean).sort((a, b) => a.localeCompare(b, 'he'));
   }, [state]);
 
+  const voyages = useMemo(() => (state ? buildVoyages(state.voyages, state.sails) : []), [state]);
+
   const value = useMemo<Store | null>(() => state && ({
-    state, run, toast, areas, openTask: onOpenTask, closeTask: onCloseTask, openSail: onOpenSail, closeSail: onCloseSail,
-  }), [state, run, toast, areas, onOpenTask, onCloseTask, onOpenSail, onCloseSail]);
+    state, run, toast, areas, voyages, openTask: onOpenTask, closeTask: onCloseTask, openSail: onOpenSail, closeSail: onCloseSail,
+  }), [state, run, toast, areas, voyages, onOpenTask, onCloseTask, onOpenSail, onCloseSail]);
 
   if (locked) return <Login onDone={reload} />;
 

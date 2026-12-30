@@ -2,9 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from '../store';
 import { HOURS, KN, NM, Sail, STATUS_LABEL, Task, WEATHER, WIND_DIRS, WindDir } from '../types';
 import { capturePosition, fmtPosition, LOG_EVERY_MIN, mapUrl, setAutoLogSail, useAutoLogSail } from '../autolog';
-import { fmtNum, formatDate } from '../logic';
+import { daysUntil, fmtNum, formatDate, sortFaults } from '../logic';
 import { api } from '../api';
-import { crewCsv, engineUsed, fmtDuration, fmtSailDate, nowLocal, sailMinutes, sailTitle } from '../sails';
+import { crewCsv, engineUsed, fmtDuration, fmtSailDate, legSpeed, nowLocal, sailMinutes, sailTitle, Voyage } from '../sails';
 import { EditDate, EditNum, EditText } from './Fields';
 import { CrewSection } from './Crew';
 import Gallery from './Gallery';
@@ -13,11 +13,24 @@ import { PriorityBadge } from './TaskCard';
 
 type Draft = Partial<Sail>;
 
-export default function SailDrawer({ id, onSaved }: { id: number | 'new'; onSaved: (id: number) => void }) {
-  const { state, run, closeSail, openTask, toast } = useStore();
+/**
+ * A voyage, showing one of its legs. `id` is the leg; for a new leg of an existing voyage, `voyageId` is that voyage
+ * (without it, saving creates a new voyage).
+ */
+export default function SailDrawer({ id, voyageId, onSaved }: {
+  id: number | 'new'; voyageId?: number; onSaved: (id: number) => void;
+}) {
+  const { state, voyages, run, closeSail, openSail, openTask, toast } = useStore();
   const isNew = id === 'new';
   const server = isNew ? undefined : state.sails.find((s) => s.id === id);
-  const [draft, setDraft] = useState<Draft>(() => newDraft(state.sails, state.meters.engine_hours.value));
+  const voyage = voyages.find((v) => v.id === (isNew ? voyageId : server?.voyage_id));
+  const legs = voyage?.legs || [];
+  const multi = legs.length > 1 || (isNew && !!voyage);
+  const legNo = isNew ? legs.length + 1 : legs.findIndex((l) => l.id === id) + 1;
+  const [draft, setDraft] = useState<Draft>(() => (voyage
+    ? newLeg(voyage, state.meters.engine_hours.value)
+    : newDraft(state.sails, state.meters.engine_hours.value)));
+  const [newTitle, setNewTitle] = useState('');
   const [saving, setSaving] = useState(false);
   const [fault, setFault] = useState('');
   const savingRef = useRef<Promise<number | undefined> | null>(null);
@@ -37,13 +50,13 @@ export default function SailDrawer({ id, onSaved }: { id: number | 'new'; onSave
   const places = useMemo(() => [...new Set(state.sails.flatMap((x) => [x.from_place, x.to_place]).filter(Boolean))].sort(),
     [state.sails]);
   const photos = useMemo(() => (isNew ? [] : state.photos.filter((p) => p.sail_id === id)), [state.photos, id, isNew]);
-  const faults = useMemo(() => (isNew ? [] : state.tasks.filter((t) => t.sail_id === id)), [state.tasks, id, isNew]);
+  const faults = useMemo(() => (isNew ? [] : sortFaults(state.tasks.filter((t) => t.sail_id === id))), [state.tasks, id, isNew]);
   const log = useMemo(() => (isNew ? [] : state.log.filter((e) => e.sail_id === id)), [state.log, id, isNew]);
   const autoSail = useAutoLogSail();
   const autoOn = !isNew && autoSail === id;
   const [locating, setLocating] = useState(false);
 
-  if (!isNew && !server) {
+  if (isNew ? voyageId && !voyage : !server) {
     return (
       <div className="overlay" onMouseDown={closeSail}>
         <aside className="drawer"><p className="empty">ההפלגה לא נמצאה (אולי נמחקה).</p></aside>
@@ -62,7 +75,8 @@ export default function SailDrawer({ id, onSaved }: { id: number | 'new'; onSave
     if (!savingRef.current) {
       savingRef.current = (async () => {
         setSaving(true);
-        const created = await run(() => api.createSail(draft), 'ההפלגה נשמרה');
+        const created = await run(() => api.createSail(voyage ? { ...draft, voyage_id: voyage.id } : { ...draft, title: newTitle }),
+          voyage ? 'הלג נשמר' : 'ההפלגה נשמרה');
         setSaving(false);
         if (created) onSaved(created.id);
         else savingRef.current = null;
@@ -73,9 +87,30 @@ export default function SailDrawer({ id, onSaved }: { id: number | 'new'; onSave
   };
 
   const del = async () => {
-    if (!confirm(`למחוק את ההפלגה "${sailTitle(s as Sail)}"${photos.length ? ` ואת ${photos.length} התמונות שלה` : ''}?`)) return;
-    await run(() => api.deleteSail(id as number), 'ההפלגה נמחקה');
+    if (!voyage) return;
+    const pics = state.photos.filter((p) => legs.some((l) => l.id === p.sail_id)).length;
+    const extra = [multi && `${legs.length} הלגים`, pics && `${pics} התמונות`].filter(Boolean).join(' ו-');
+    if (!confirm(`למחוק את ההפלגה "${voyage.title || sailTitle(voyage)}"${extra ? ` ואת ${extra} שלה` : ''}?`)) return;
+    await run(() => api.deleteVoyage(voyage.id), 'ההפלגה נמחקה');
     closeSail();
+  };
+
+  const delLeg = () => {
+    if (!confirm(`למחוק את הלג "${sailTitle(s as Sail)}"${photos.length ? ` ואת ${photos.length} התמונות שלו` : ''}?`)) return;
+    // Show a neighbouring leg first, so the drawer doesn't point at a deleted one
+    openSail((legs[legNo - 2] || legs[legNo]).id);
+    run(() => api.deleteSail(id as number), 'הלג נמחק');
+  };
+
+  const move = (to: string) => {
+    if (to === 'new') run(() => api.moveSail(id as number, 'new'), 'הלג הופרד להפלגה משלו');
+    else {
+      const target = voyages.find((v) => v.id === Number(to));
+      if (!target || target.id === voyage?.id) return;
+      // Moving the only leg leaves its voyage empty, so that voyage (and its title) goes away
+      if (!multi && !confirm(`לצרף כלג להפלגה #${target.number}?${voyage?.title ? ` הכותרת "${voyage.title}" תימחק.` : ''}`)) return;
+      run(() => api.moveSail(id as number, target.id), 'הלג הועבר');
+    }
   };
 
   const addFault = async (details: boolean) => {
@@ -106,26 +141,66 @@ export default function SailDrawer({ id, onSaved }: { id: number | 'new'; onSave
     if (autoOn) { setAutoLogSail(null); toast('הרישום האוטומטי נעצר'); return; }
     const sailId = await ensureSaved();
     if (!sailId) return;
-    if (autoSail && autoSail !== sailId && !confirm('מכשיר זה כבר רושם מיקום להפלגה אחרת. לעבור להפלגה הזו?')) return;
+    if (autoSail && autoSail !== sailId && !confirm('מכשיר זה כבר רושם מיקום להפלגה או ללג אחר. לעבור לרישום כאן?')) return;
     setAutoLogSail(sailId);
     toast(`ירשם מיקום כל ${LOG_EVERY_MIN} דקות`);
   };
 
   const mins = sailMinutes(s as Sail);
   const used = engineUsed(s as Sail);
-  const calcSpeed = mins && s.distance_nm ? s.distance_nm / (mins / 60) : null;
+  const calcSpeed = legSpeed({ ...(s as Sail), avg_speed: null });
   const meterHours = state.meters.engine_hours.value;
 
   return (
     <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && closeSail()}>
-      <aside className="drawer sail-drawer" role="dialog" aria-modal="true" aria-label={isNew ? 'הפלגה חדשה' : sailTitle(s as Sail)}>
+      <aside className="drawer sail-drawer" role="dialog" aria-modal="true" aria-label={voyage ? voyage.title || sailTitle(voyage) : 'הפלגה חדשה'}>
         <div className="drawer-head">
           <button className="icon-btn" onClick={closeSail} aria-label="סגירה"><Icon name="back" /></button>
-          <span className="muted small">{isNew ? 'הפלגה חדשה' : fmtSailDate(s.depart_at || null) || `הפלגה #${id}`}</span>
-          {!isNew && <button className="icon-btn danger ms-auto" onClick={del} aria-label="מחיקה" title="מחיקה"><Icon name="trash" /></button>}
+          <span className="muted small">{voyage
+            ? [`הפלגה #${voyage.number}`, fmtSailDate(voyage.depart_at)].filter(Boolean).join(' · ') : 'הפלגה חדשה'}</span>
+          {!isNew && <button className="icon-btn danger ms-auto" onClick={del} aria-label="מחיקת ההפלגה" title="מחיקת ההפלגה"><Icon name="trash" /></button>}
         </div>
 
         <div className="drawer-body">
+          <EditText className="title-input" value={voyage ? voyage.title : newTitle} placeholder="כותרת להפלגה (לא חובה)"
+            aria-label="כותרת ההפלגה" maxLength={200}
+            onCommit={(v) => (voyage ? run(() => api.updateVoyage(voyage.id, { title: v.trim() })) : setNewTitle(v.trim()))}
+            onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLElement).blur()} />
+
+          {voyage && (
+            <div className="legs">
+              {multi && legs.length > 1 && (
+                <p className="muted small legs-total">
+                  <b><bdi>{sailTitle(voyage)}</bdi></b>
+                  {voyage.distance != null && <> · {fmtNum(voyage.distance)} {NM}</>}
+                  {voyage.minutes != null && <> · {fmtDuration(voyage.minutes)}</>}
+                  {voyage.speed != null && <> · {fmtNum(voyage.speed)} {KN} ממוצע</>}
+                  {voyage.engine != null && <> · {fmtNum(voyage.engine)} {HOURS}</>}
+                </p>
+              )}
+              <div className="chips" role="group" aria-label="לגים">
+                {multi && legs.map((l, i) => (
+                  <button key={l.id} className={`chip ${l.id === id ? 'on' : ''}`} aria-current={l.id === id || undefined}
+                    onClick={() => l.id !== id && openSail(l.id)}><span>{i + 1}.</span> <bdi>{sailTitle(l)}</bdi></button>
+                ))}
+                {isNew
+                  ? <span className="chip on">{legNo}. לג חדש</span>
+                  : <button className="chip" onClick={() => openSail('new', voyage.id)}><Icon name="plus" size={14} /> הוספת לג</button>}
+              </div>
+            </div>
+          )}
+
+          {multi && (
+            <div className="leg-head">
+              <h4>לג {legNo}</h4>
+              {!isNew && (
+                <button className="icon-btn danger" onClick={delLeg} aria-label="מחיקת הלג" title="מחיקת הלג">
+                  <Icon name="trash" size={16} />
+                </button>
+              )}
+            </div>
+          )}
+
           {/* Route */}
           <div className="route">
             <label className="field">
@@ -316,6 +391,21 @@ export default function SailDrawer({ id, onSaved }: { id: number | 'new'; onSave
             <EditText multiline rows={5} value={s.notes || ''} placeholder="איך היה? מסלול, עגינה, ציוד שחסר, דברים לזכור…"
               onCommit={(v) => patch({ notes: v })} />
           </section>
+
+          {!isNew && voyages.length + legs.length > 2 && (
+            <section className="drawer-section">
+              <label className="field"><span>{multi ? 'הלג שייך להפלגה' : 'צירוף כלג להפלגה אחרת'}</span>
+                <select value={voyage!.id} onChange={(e) => move(e.target.value)}>
+                  {voyages.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {[`#${v.number}`, v.title, sailTitle(v), fmtSailDate(v.depart_at)].filter(Boolean).join(' · ')}
+                    </option>
+                  ))}
+                  {multi && <option value="new">הפרדה להפלגה חדשה</option>}
+                </select>
+              </label>
+            </section>
+          )}
         </div>
 
         {isNew && (
@@ -323,8 +413,8 @@ export default function SailDrawer({ id, onSaved }: { id: number | 'new'; onSave
             <button className="btn primary grow" onClick={() => {
               if (!draft.from_place && !draft.to_place) { toast('צריך למלא לפחות מאיפה יצאתם', 'error'); return; }
               ensureSaved();
-            }} disabled={saving}>שמירת הפלגה</button>
-            <button className="btn" onClick={closeSail}>ביטול</button>
+            }} disabled={saving}>{voyage ? 'שמירת הלג' : 'שמירת הפלגה'}</button>
+            <button className="btn" onClick={() => (voyage ? openSail(legs[legs.length - 1].id) : closeSail())}>ביטול</button>
           </div>
         )}
       </aside>
@@ -343,5 +433,21 @@ function newDraft(sails: Sail[], hours: number | null): Draft {
     notes: '',
     // Role comes from each person's card, so this picks whoever is marked skipper there
     crew: last ? last.crew.filter((p) => p.role === 'skipper') : [],
+  };
+}
+
+/** A new leg starts where the previous one ended, with the same people. */
+function newLeg(voyage: Voyage, hours: number | null): Draft {
+  const last = voyage.legs[voyage.legs.length - 1];
+  const ended = last.arrive_at || last.depart_at;
+  // When splitting up an old voyage, today's date and engine hours would be wrong: leave them to be filled in
+  const recent = !!ended && daysUntil(ended) >= -14;
+  return {
+    depart_at: recent ? nowLocal() : null,
+    from_place: last.to_place,
+    to_place: '',
+    engine_start: last.engine_end ?? (recent ? hours : null),
+    notes: '',
+    crew: last.crew,
   };
 }

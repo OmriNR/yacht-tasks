@@ -538,9 +538,14 @@ input.invalid { border-color: var(--p1); }
   display: inline-flex; align-items: center; gap: 4px; text-shadow: 0 1px 3px rgba(0,0,0,.5);
 }
 .sail-date { inset-inline-start: 12px; }
+.sail-number {
+  position: absolute; z-index: 1; top: 10px; inset-inline-start: 12px; color: #fff; font-weight: 700; font-size: .85rem;
+  background: rgba(0,0,0,.35); padding: 2px 9px; border-radius: 10px; backdrop-filter: blur(4px);
+}
 .sail-photos { inset-inline-end: 12px; background: rgba(0,0,0,.35); padding: 2px 8px; border-radius: 10px; backdrop-filter: blur(4px); text-shadow: none; }
 .sail-body { padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 8px; }
 .sail-body h4 { margin: 0; font-size: 1.05rem; }
+.sail-route { color: var(--muted); font-size: .92rem; font-weight: 600; margin-top: 2px; }
 .sail-stats { display: flex; flex-wrap: wrap; gap: 6px 14px; color: var(--muted); font-size: .85rem; font-weight: 600; }
 .sail-stats span { display: inline-flex; align-items: center; gap: 4px; }
 .sail-stats .faults { color: var(--p2); }
@@ -557,6 +562,11 @@ input.invalid { border-color: var(--p1); }
 
 /* sail drawer */
 .sail-drawer .drawer-body { padding-top: 18px; }
+.legs { margin: 10px 0 16px; }
+.legs .chips { margin-top: 8px; }
+.legs-total { margin: 0; }
+.leg-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; padding-top: 12px; border-top: 1px solid var(--border); }
+.leg-head h4 { margin: 0; }
 .route { display: grid; grid-template-columns: 1fr auto 1fr; gap: 8px; align-items: end; }
 .route input { font-size: 1.05rem; font-weight: 600; }
 .route .field > span { display: inline-flex; align-items: center; gap: 4px; }

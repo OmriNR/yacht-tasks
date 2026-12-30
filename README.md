@@ -10,11 +10,12 @@ A small Jira-style task manager for the boat. Hebrew, right-to-left, and works o
   When you complete one, the next occurrence is created with its sub-tasks reset.
 - **Maintenance tab**: repeating tasks grouped as overdue / due soon / planned, with the latest engine-hours and miles readings.
 - **Inventory tab**: spare parts with part numbers, quantities and minimum-stock warnings.
-- **Sails tab (sail diary)**: each sail records departure/destination, times, engine hours, distance, speed,
+- **Sails tab (sail diary)**: voyages are numbered by date (1 = the earliest) and can have a title. A voyage is split into
+  legs (e.g. Ashkelon–Larnaca, Larnaca–Rhodes, Rhodes–Kos); legs can be added, removed or moved between voyages. Each leg records departure/destination, times, engine hours, distance, speed,
   wind, waves, weather, fuel, participants (English name, passport number, country and expiry, birth year; each person's role —
   skipper, crew or guest — is set on their card),
-  photos and notes. Faults found at sea are opened as tasks linked to the sail. The engine-hours and miles
-  meters follow the diary, and each sail's crew list exports as CSV for the marina / border control.
+  photos and notes. Faults found at sea are opened as tasks linked to the leg. The engine-hours and miles
+  meters follow the diary, and each leg's crew list exports as CSV for the marina / border control.
   Photos are shrunk in the browser (about 250 KB each) and stored in PostgreSQL.
 - **Reports tab**: spending per month or year, filterable by date range, area, type and status, with a
   per-area breakdown and the largest expenses. Costs are entered in ₪ or €. A euro cost is locked in shekels

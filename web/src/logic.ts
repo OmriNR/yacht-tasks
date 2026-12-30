@@ -1,4 +1,4 @@
-import { Currency, CURRENCY_SYMBOL, EVENT_LABEL, HOURS, Meters, NM, Settings, Task, UNIT_LABEL } from './types';
+import { Currency, CURRENCY_SYMBOL, EVENT_LABEL, FAULT_TYPES, HOURS, Meters, NM, Settings, Task, UNIT_LABEL } from './types';
 
 export const isRecurring = (t: Task) => !!((t.rec_every && t.rec_unit) || t.rec_hours || t.rec_nm || t.rec_event);
 
@@ -140,7 +140,21 @@ export function needsAttention(t: Task, meters: Meters) {
 export function sortTasks(tasks: Task[], meters: Meters) {
   const dueRank = (t: Task) => ({ overdue: 0, soon: 1, unknown: 2, ok: 3, event: 3, none: 3 })[dueInfo(t, meters).state];
   return [...tasks].sort((a, b) =>
-    a.priority - b.priority || dueRank(a) - dueRank(b) || b.updated_at.localeCompare(a.updated_at));
+    a.priority - b.priority || dueRank(a) - dueRank(b)
+    // Completed tasks: the last one completed first
+    || (b.completed_at || b.updated_at).localeCompare(a.completed_at || a.updated_at)
+    || b.updated_at.localeCompare(a.updated_at));
+}
+
+/** The day a fault happened: as recorded, or else the day it was opened. */
+export const faultDate = (t: Task) => t.fault_date || t.created_at.slice(0, 10);
+
+/** Open faults before fixed ones; in each group the most severe type first, then the newest. */
+export function sortFaults(faults: Task[]) {
+  const severity = (t: Task) => (FAULT_TYPES.includes(t.type) ? FAULT_TYPES.indexOf(t.type) : FAULT_TYPES.length);
+  return [...faults].sort((a, b) =>
+    Number(a.status === 'done') - Number(b.status === 'done') || severity(a) - severity(b)
+    || faultDate(b).localeCompare(faultDate(a)) || b.id - a.id);
 }
 
 export function searchMatch(t: { title: string; description?: string; area: string }, q: string) {

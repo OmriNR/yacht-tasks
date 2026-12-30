@@ -1,33 +1,29 @@
 import { useMemo, useState } from 'react';
 import { useStore } from '../store';
-import { FAULT_TYPES, STATUS_LABEL, Task } from '../types';
-import { costIn, fmtMoney, formatDate, searchMatch } from '../logic';
-import { fmtSailDate, sailTitle } from '../sails';
+import { FAULT_TYPES, STATUS_LABEL } from '../types';
+import { costIn, faultDate, fmtMoney, formatDate, searchMatch, sortFaults } from '../logic';
+import { legLabel } from '../sails';
 import { usePersisted } from './Board';
 import { Icon } from './Icon';
-
-/** The day a fault happened: as recorded, or else the day it was opened. */
-export const faultDate = (t: Task) => t.fault_date || t.created_at.slice(0, 10);
 
 /** Badge colour for each fault type, from the priority scale (1 = red) */
 const TYPE_COLOR: Record<string, number> = { 'תקלה חמורה': 1, 'בטיחות': 2, 'תקלה': 3, 'תקלה קלה': 4 };
 
 /**
- * The fault log: every task of a fault type, newest first, with when it happened, how it was fixed and what it cost.
+ * The fault log: every task of a fault type, open and most severe first, with when it happened, how it was fixed and what it cost.
  * Faults found on a sail (from the sail's "faults" section) appear here too, linked back to the sail.
  */
 export default function Faults() {
-  const { state, areas, openTask, openSail } = useStore();
+  const { state, voyages, areas, openTask, openSail } = useStore();
   const [q, setQ] = useState('');
   const [p, setP] = usePersisted<{ status: string; type: string; area: string }>('faults-prefs', { status: '', type: '', area: '' });
 
   const all = useMemo(() => state.tasks.filter((t) => !t.parent_id && FAULT_TYPES.includes(t.type)), [state.tasks]);
-  const rows = useMemo(() => all
+  const rows = useMemo(() => sortFaults(all
     .filter((t) => !p.type || t.type === p.type)
     .filter((t) => !p.area || t.area === p.area)
     .filter((t) => (p.status === 'open' ? t.status !== 'done' : p.status === 'done' ? t.status === 'done' : true))
-    .filter((t) => searchMatch({ title: t.title, description: `${t.description} ${t.solution}`, area: t.area }, q))
-    .sort((a, b) => faultDate(b).localeCompare(faultDate(a)) || b.id - a.id), [all, p, q]);
+    .filter((t) => searchMatch({ title: t.title, description: `${t.description} ${t.solution}`, area: t.area }, q))), [all, p, q]);
 
   const open = all.filter((t) => t.status !== 'done').length;
   const total = rows.reduce((s, t) => s + costIn(t, 'ILS', state.settings), 0);
@@ -74,7 +70,7 @@ export default function Faults() {
                 {t.description && <span className="muted small clamp">{t.description}</span>}
                 {sail && (
                   <button className="btn link small sail-ref" onClick={(e) => { e.stopPropagation(); openSail(sail.id); }}>
-                    <Icon name="sail" size={13} /> {sailTitle(sail)}{sail.depart_at && ` · ${fmtSailDate(sail.depart_at)}`}
+                    <Icon name="sail" size={13} /> {legLabel(sail, voyages)}
                   </button>
                 )}
               </span>

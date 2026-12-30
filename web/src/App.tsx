@@ -28,14 +28,16 @@ export const TABS: { key: Tab; label: string; icon: string }[] = [
 
 /**
  * Location lives in the URL hash so the phone's back button works:
- * #board, #board/t12 (task), #maint/new (new task), #sails/v3 (sail), #sails/vnew (new sail).
+ * #board, #board/t12 (task), #maint/new (new task), #sails/v3 (sail), #sails/vnew (new sail),
+ * #sails/vnew5 (new leg in voyage 5).
  */
-function parseHash(): { tab: Tab; task: number | 'new' | null; sail: number | 'new' | null } {
+function parseHash(): { tab: Tab; task: number | 'new' | null; sail: number | 'new' | null; voyage?: number } {
   const [tab, sub = ''] = location.hash.replace(/^#\/?/, '').split('/');
   const t = (TABS.some((x) => x.key === tab) ? tab : 'board') as Tab;
   const task = sub === 'new' ? 'new' : sub.startsWith('t') ? Number(sub.slice(1)) || null : null;
-  const sail = sub === 'vnew' ? 'new' : sub.startsWith('v') ? Number(sub.slice(1)) || null : null;
-  return { tab: t, task, sail };
+  const sail = sub.startsWith('vnew') ? 'new' : sub.startsWith('v') ? Number(sub.slice(1)) || null : null;
+  const voyage = sail === 'new' ? Number(sub.slice(4)) || undefined : undefined;
+  return { tab: t, task, sail, voyage };
 }
 
 /** How many drawers were opened by pushing a history entry, so closing one can simply go back. */
@@ -80,7 +82,8 @@ export default function App() {
     setPreset(p);
     openDrawer(id === 'new' ? 'new' : `t${id}`, 'task');
   }, []);
-  const openSail = useCallback((id: number | 'new') => openDrawer(id === 'new' ? 'vnew' : `v${id}`, 'sail'), []);
+  const openSail = useCallback((id: number | 'new', voyageId?: number) =>
+    openDrawer(id === 'new' ? `vnew${voyageId ?? ''}` : `v${id}`, 'sail'), []);
   /** After a new sail is saved, show it in place of the "new" form without adding a history entry. */
   const showSavedSail = useCallback((id: number) => location.replace(`#${parseHash().tab}/v${id}`), []);
 
@@ -127,7 +130,9 @@ export default function App() {
               ))}
             </nav>
             <AutoLogger />
-            {route.sail != null && <SailDrawer key={String(route.sail)} id={route.sail} onSaved={showSavedSail} />}
+            {route.sail != null && (
+              <SailDrawer key={`${route.sail}-${route.voyage ?? ''}`} id={route.sail} voyageId={route.voyage} onSaved={showSavedSail} />
+            )}
             {route.task != null && <TaskDrawer key={String(route.task)} id={route.task} preset={preset} />}
           </div>
         );

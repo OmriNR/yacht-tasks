@@ -1,4 +1,4 @@
-// Sail diary: sails, the people who sailed (crew), and photos.
+// Sail diary: voyages, their legs (the "sails" table), the people who sailed (crew), and photos.
 import { tx, all, one, ph } from './db.mjs';
 import { HttpError, readMeter, writeMeter } from './tasks.mjs';
 
@@ -70,11 +70,40 @@ async function syncMeters(c, before, after) {
   else if (delta > 0 && nm == null && !before) await writeMeter(c, 'nm', delta);
 }
 
+const voyageTitle = (v) => String(v ?? '').trim().slice(0, 200);
+
+const newVoyage = async (c, title = '') =>
+  (await one(c, 'INSERT INTO voyages (title) VALUES ($1) RETURNING id', [voyageTitle(title)])).id;
+
+async function existingVoyage(c, id) {
+  const v = await one(c, 'SELECT id FROM voyages WHERE id = $1', [parseInt(id, 10) || 0]);
+  if (!v) throw new HttpError(404, 'ההפלגה לא נמצאה');
+  return v.id;
+}
+
+/** A voyage only exists through its legs: remove it when the last one is gone. */
+const dropIfEmpty = (c, id) =>
+  c.query('DELETE FROM voyages WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM sails WHERE voyage_id = $1)', [id]);
+
+export async function updateVoyage(pool, id, body) {
+  const row = await one(pool, 'UPDATE voyages SET title = $1, updated_at = $2 WHERE id = $3 RETURNING *',
+    [voyageTitle(body.title), nowIso(), id]);
+  if (!row) throw new HttpError(404, 'ההפלגה לא נמצאה');
+  return row;
+}
+
+/** Deletes the voyage with all its legs. Faults found on them stay, without the link. */
+export function deleteVoyage(id) {
+  return tx((c) => c.query('DELETE FROM voyages WHERE id = $1', [id]));
+}
+
+/** Add a leg: to the voyage in body.voyage_id, or as the first leg of a new voyage named body.title. */
 export function createSail(body) {
   const f = sailFields(body);
   checkOrder(f);
   return tx(async (c) => {
     const now = nowIso();
+    f.voyage_id = body.voyage_id ? await existingVoyage(c, body.voyage_id) : await newVoyage(c, body.title);
     const keys = [...Object.keys(f), 'created_at', 'updated_at'];
     const sail = await one(c, `INSERT INTO sails (${keys.join(',')}) VALUES (${ph(keys.length)}) RETURNING *`,
       [...Object.values(f), now, now]);
@@ -84,17 +113,20 @@ export function createSail(body) {
   });
 }
 
+/** voyage_id moves the leg to another voyage; 'new' splits it off into a voyage of its own. */
 export function updateSail(id, body) {
   const f = sailFields(body);
   return tx(async (c) => {
     const before = await one(c, 'SELECT * FROM sails WHERE id = $1', [id]);
     if (!before) throw new HttpError(404, 'ההפלגה לא נמצאה');
     checkOrder({ ...before, ...f });
+    if (body.voyage_id) f.voyage_id = body.voyage_id === 'new' ? await newVoyage(c) : await existingVoyage(c, body.voyage_id);
     const keys = Object.keys(f);
     if (keys.length) {
       await c.query(`UPDATE sails SET ${keys.map((k, i) => `${k} = $${i + 1}`).join(', ')}, updated_at = $${keys.length + 1}
         WHERE id = $${keys.length + 2}`, [...Object.values(f), nowIso(), id]);
     }
+    if (f.voyage_id && f.voyage_id !== before.voyage_id) await dropIfEmpty(c, before.voyage_id);
     if (body.crew) await setCrew(c, id, body.crew);
     const after = await one(c, 'SELECT * FROM sails WHERE id = $1', [id]);
     await syncMeters(c, before, after);
@@ -103,7 +135,10 @@ export function updateSail(id, body) {
 }
 
 export function deleteSail(id) {
-  return tx((c) => c.query('DELETE FROM sails WHERE id = $1', [id]));
+  return tx(async (c) => {
+    const row = await one(c, 'DELETE FROM sails WHERE id = $1 RETURNING voyage_id', [id]);
+    if (row) await dropIfEmpty(c, row.voyage_id);
+  });
 }
 
 const NAME_RE = /^[A-Za-z][A-Za-z .'-]*$/;
@@ -238,7 +273,8 @@ export async function deleteLog(pool, id) {
 
 /** Everything the diary screens need, without the image bytes. */
 export async function sailState(pool) {
-  const [sails, crew, links, photos, log] = await Promise.all([
+  const [voyages, sails, crew, links, photos, log] = await Promise.all([
+    all(pool, 'SELECT id, title FROM voyages ORDER BY id'),
     all(pool, 'SELECT * FROM sails ORDER BY depart_at DESC NULLS FIRST, id DESC'),
     all(pool, 'SELECT * FROM crew ORDER BY name'),
     all(pool, 'SELECT sc.sail_id, sc.crew_id, c.role FROM sail_crew sc JOIN crew c ON c.id = sc.crew_id'),
@@ -248,5 +284,5 @@ export async function sailState(pool) {
   for (const s of sails) {
     s.crew = links.filter((l) => l.sail_id === s.id).map(({ crew_id, role }) => ({ crew_id, role }));
   }
-  return { sails, crew, photos, log };
+  return { voyages, sails, crew, photos, log };
 }

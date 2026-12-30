@@ -68,8 +68,16 @@ export interface Settings {
 export type WindDir = 'N' | 'NE' | 'E' | 'SE' | 'S' | 'SW' | 'W' | 'NW';
 export type CrewRole = 'skipper' | 'crew' | 'guest';
 
+/** A voyage as stored; its legs are the sails that point at it. See Voyage in sails.ts for the assembled one. */
+export interface VoyageRow {
+  id: number;
+  title: string;
+}
+
+/** One leg of a voyage */
 export interface Sail {
   id: number;
+  voyage_id: number;
   /** Local wall-clock time, 'YYYY-MM-DDTHH:MM' */
   depart_at: string | null;
   arrive_at: string | null;
@@ -138,6 +146,8 @@ export interface AppState {
   inventory: InventoryItem[];
   meters: Meters;
   settings: Settings;
+  voyages: VoyageRow[];
+  /** All legs, latest first */
   sails: Sail[];
   crew: CrewMember[];
   photos: SailPhoto[];
@@ -197,7 +207,7 @@ export const TYPES: { name: string; priority: number }[] = [
   { name: 'אחר', priority: 4 },
 ];
 
-/** Task types that are faults: they show in the fault log, with a fault date and a solution */
+/** Task types that are faults, most severe first: they show in the fault log, with a fault date and a solution */
 export const FAULT_TYPES = ['תקלה חמורה', 'בטיחות', 'תקלה', 'תקלה קלה'];
 export const isFault = (t: Pick<Task, 'type'>) => FAULT_TYPES.includes(t.type);
 

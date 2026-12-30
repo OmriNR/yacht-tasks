@@ -9,7 +9,7 @@ import { api } from '../api';
 import { Icon } from './Icon';
 import { DueBadge } from './TaskCard';
 import { DateInput, EditDate, EditNum, EditText } from './Fields';
-import { fmtSailDate, sailTitle } from '../sails';
+import { legLabel } from '../sails';
 
 type Draft = Partial<Task>;
 const NEW_DEFAULTS: Draft = { title: '', status: 'new', priority: 3, type: 'שפצור', area: 'כללי', description: '', currency: 'ILS' };
@@ -31,8 +31,11 @@ function addInterval(iso: string, n: number, unit: RecUnit) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
+/** A fault that was already fixed can be recorded as completed right away. */
+const canOpenDone = (d: Draft) => isFault(d as Task) && !isRecurring(d as Task);
+
 export default function TaskDrawer({ id, preset }: { id: number | 'new'; preset?: Draft }) {
-  const { state, run, closeTask, openTask, openSail, areas, toast } = useStore();
+  const { state, voyages, run, closeTask, openTask, openSail, areas, toast } = useStore();
   const isNew = id === 'new';
   const serverTask = isNew ? undefined : state.tasks.find((t) => t.id === id);
   const [draft, setDraft] = useState<Draft>(() => ({ ...NEW_DEFAULTS, ...preset }));
@@ -74,6 +77,8 @@ export default function TaskDrawer({ id, preset }: { id: number | 'new'; preset?
       setDraft((d) => {
         const next = { ...d, ...fields };
         if ('type' in fields && !prioTouched) next.priority = TYPES.find((x) => x.name === fields.type)?.priority ?? 3;
+        // Only a one-time fault can be opened as already completed
+        if (next.status === 'done' && !canOpenDone(next)) next.status = 'new';
         return next;
       });
       return;
@@ -112,8 +117,11 @@ export default function TaskDrawer({ id, preset }: { id: number | 'new'; preset?
     const title = newSub.trim();
     if (!title) return;
     setNewSub('');
-    if (isNew) setDraftSubs([...draftSubs, title]);
-    else run(() => api.createTask({ title, parent_id: id as number }));
+    if (isNew) {
+      setDraftSubs([...draftSubs, title]);
+      // An open sub-task means the fault isn't fixed yet
+      if (draft.status === 'done') patch({ status: 'in_progress' });
+    } else run(() => api.createTask({ title, parent_id: id as number }));
   };
 
   const cycleSub = (s: Task) => {
@@ -153,7 +161,7 @@ export default function TaskDrawer({ id, preset }: { id: number | 'new'; preset?
           )}
           {sail && (
             <button className="btn link parent-link" onClick={() => openSail(sail.id)}>
-              <Icon name="sail" size={14} /> נמצאה בהפלגה: {sailTitle(sail)}{sail.depart_at && ` · ${fmtSailDate(sail.depart_at)}`}
+              <Icon name="sail" size={14} /> נמצאה בהפלגה: {legLabel(sail, voyages)}
             </button>
           )}
           <EditText className="title-input" multiline rows={1} value={t.title || ''} placeholder={fault ? 'תיאור התקלה' : 'מה צריך לעשות?'}
@@ -162,11 +170,11 @@ export default function TaskDrawer({ id, preset }: { id: number | 'new'; preset?
 
           <div className="segmented" role="radiogroup" aria-label="סטטוס">
             {STATUSES.map((s) => {
-              const blocked = s.key === 'done' && openSubs;
+              const blocked = s.key === 'done' && (openSubs || draftSubs.length > 0);
               return (
                 <button key={s.key} role="radio" aria-checked={t.status === s.key}
                   className={`st-${s.key} ${t.status === s.key ? 'active' : ''}`}
-                  disabled={blocked || (isNew && s.key === 'done')}
+                  disabled={blocked || (isNew && s.key === 'done' && !canOpenDone(draft))}
                   title={blocked ? 'יש תתי-משימות פתוחות' : undefined}
                   onClick={() => patch({ status: s.key })}>
                   {s.key === 'done' && <Icon name="check" size={14} />}{s.label}
@@ -237,7 +245,7 @@ export default function TaskDrawer({ id, preset }: { id: number | 'new'; preset?
                   <select value={t.sail_id ?? ''} onChange={(e) => patch({ sail_id: e.target.value ? Number(e.target.value) : null })}>
                     <option value="">— לא בהפלגה —</option>
                     {state.sails.map((x) => (
-                      <option key={x.id} value={x.id}>{[fmtSailDate(x.depart_at), sailTitle(x)].filter(Boolean).join(' · ')}</option>
+                      <option key={x.id} value={x.id}>{legLabel(x, voyages)}</option>
                     ))}
                   </select>
                 </label>

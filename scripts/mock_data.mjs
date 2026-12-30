@@ -46,6 +46,13 @@ const id = (name) => ({ crew_id: crew.find((c) => c.name.startsWith(name)).id })
 
 // ---- sails ----
 const sails = [
+  // One voyage with three legs and a crew change on the way
+  { days: 100, h: 6, dur: 2160, from: 'Ashkelon', to: 'Larnaca', nm: 190, eng: [1150, 1162], wind: [14, 20, 'NW'], waves: 1.2,
+    weather: 'clear', crew: ['Omri', 'Dana', 'Yossi'], notes: 'Overnight passage.', voyage: 'aegean', title: 'קיץ ביוון' },
+  { days: 95, h: 5, dur: 3000, from: 'Larnaca', to: 'Rhodes', nm: 270, eng: [1162, 1180], wind: [16, 24, 'W'], waves: 1.6,
+    weather: 'partly', crew: ['Omri', 'Dana', 'Anna'], notes: 'Yossi flew home, Anna joined.', voyage: 'aegean' },
+  { days: 90, h: 8, dur: 720, from: 'Rhodes', to: 'Kos', nm: 62, eng: [1180, 1185], wind: [18, 27, 'N'], waves: 1.3,
+    weather: 'clear', crew: ['Omri', 'Anna'], notes: 'Meltemi on the nose.', voyage: 'aegean' },
   { days: 40, h: 8, dur: 420, from: 'Herzliya Marina', to: 'Jaffa Port', nm: 14.5, eng: [1200, 1202.5], wind: [12, 18, 'W'],
     waves: 0.8, weather: 'clear', crew: ['Omri', 'Dana', 'Anna'], notes: 'Nice beam reach, lunch at anchor off Jaffa.' },
   { days: 21, h: 7, m: 30, dur: 600, from: 'Jaffa Port', to: 'Ashdod Marina', nm: 22, eng: [1202.5, 1206], wind: [18, 26, 'SW'],
@@ -58,20 +65,23 @@ const sails = [
 ];
 
 const made = [];
+const voyages = {};
 for (const s of sails) {
   const depart = stamp(s.days, s.h, s.m || 0);
   const sail = await api('POST', '/sails', {
     depart_at: depart, arrive_at: s.dur ? addMin(depart, s.dur) : null, from_place: s.from, to_place: s.to,
     engine_start: s.eng[0], engine_end: s.eng[1], distance_nm: s.nm ?? null,
     wind_speed: s.wind[0], wind_gust: s.wind[1], wind_dir: s.wind[2], wave_height: s.waves ?? null, weather: s.weather,
-    notes: s.notes, crew: s.crew.map(id),
+    notes: s.notes, crew: s.crew.map(id), title: s.title, voyage_id: voyages[s.voyage],
   });
+  if (s.voyage) voyages[s.voyage] = sail.voyage_id;
   made.push({ ...s, sail, depart });
 }
 
 // ---- GPS position log: a track every 30 minutes along the coast ----
 const coast = {
   'Herzliya Marina': [32.1636, 34.7953], 'Jaffa Port': [32.0539, 34.7503], 'Ashdod Marina': [31.8016, 34.6370],
+  Ashkelon: [31.6810, 34.5560], Larnaca: [34.9170, 33.6400], Rhodes: [36.4510, 28.2270], Kos: [36.8950, 27.2880],
 };
 for (const m of made) {
   const [la1, lo1] = coast[m.from];
@@ -136,5 +146,5 @@ for (const i of items) await api('POST', '/inventory', i);
 // ---- euro rate from the Bank of Israel ----
 const rate = await api('POST', '/settings/eur_rate/refresh').catch((e) => ({ error: e.message }));
 
-console.log(`Added ${crew.length} people, ${made.length} sails with GPS logs, ${faults.length} faults, ${items.length} inventory items.`);
+console.log(`Added ${crew.length} people, ${made.length} sail legs with GPS logs, ${faults.length} faults, ${items.length} inventory items.`);
 console.log('Euro rate:', rate);

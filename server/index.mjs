@@ -8,7 +8,7 @@ import {
 } from './tasks.mjs';
 import {
   createSail, updateSail, deleteSail, createCrew, updateCrew, deleteCrew, addPhoto, updatePhoto, deletePhoto, photoBytes,
-  sailState, addLog, updateLog, deleteLog,
+  updateVoyage, deleteVoyage, sailState, addLog, updateLog, deleteLog,
 } from './sails.mjs';
 import { AUTH_ENABLED, isAuthed, login, logoutHeaders } from './auth.mjs';
 
@@ -112,6 +112,8 @@ const routes = [
   ['PUT', /^\/api\/meters\/(\w+)$/, ([key], body) => setMeter(key, body.value)],
   ['PUT', /^\/api\/settings\/(\w+)$/, ([key], body) => setSetting(key, body.value)],
   ['POST', /^\/api\/settings\/eur_rate\/refresh$/, () => refreshEurRate()],
+  ['PATCH', /^\/api\/voyages\/(\d+)$/, ([id], body) => updateVoyage(pool, Number(id), body)],
+  ['DELETE', /^\/api\/voyages\/(\d+)$/, ([id]) => deleteVoyage(Number(id))],
   ['POST', /^\/api\/sails$/, (_, body) => createSail(body)],
   ['PATCH', /^\/api\/sails\/(\d+)$/, ([id], body) => updateSail(Number(id), body)],
   ['DELETE', /^\/api\/sails\/(\d+)$/, ([id]) => deleteSail(Number(id))],

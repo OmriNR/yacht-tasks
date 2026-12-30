@@ -51,7 +51,7 @@ export default function Board() {
     }
     cols.new = sortTasks(cols.new, state.meters);
     cols.in_progress = sortTasks(cols.in_progress, state.meters);
-    cols.done.sort((a, b) => (b.completed_at || '').localeCompare(a.completed_at || '') || b.id - a.id);
+    cols.done = sortTasks(cols.done, state.meters);
     return { cols, hiddenDone };
   }, [state, filter, showAllDone]);
 

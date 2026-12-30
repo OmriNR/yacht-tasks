@@ -1,4 +1,4 @@
-import { CrewMember, Sail } from './types';
+import { CrewMember, Sail, VoyageRow } from './types';
 
 /** Minutes between departure and arrival, or null when either is missing. */
 export function sailMinutes(s: Pick<Sail, 'depart_at' | 'arrive_at'>) {
@@ -27,6 +27,75 @@ export function fmtSailDate(iso: string | null, withTime = false) {
 export const sailTitle = (s: Pick<Sail, 'from_place' | 'to_place'>) =>
   s.from_place && s.to_place ? (s.from_place === s.to_place ? `${s.from_place} (הלוך-חזור)` : `${s.from_place} ← ${s.to_place}`)
     : s.from_place || s.to_place || 'הפלגה';
+
+/** A leg's average speed: as entered, or else distance over time. */
+export function legSpeed(s: Pick<Sail, 'avg_speed' | 'distance_nm' | 'depart_at' | 'arrive_at'>) {
+  if (s.avg_speed != null) return s.avg_speed;
+  const mins = sailMinutes(s);
+  return mins && s.distance_nm ? s.distance_nm / (mins / 60) : null;
+}
+
+/** A voyage with its legs in order and their totals (null = not recorded on any leg). */
+export interface Voyage extends VoyageRow {
+  /** 1 = the earliest voyage. Follows the departure dates, so adding an older voyage shifts the later ones. */
+  number: number;
+  legs: Sail[];
+  depart_at: string | null;
+  from_place: string;
+  to_place: string;
+  minutes: number | null;
+  distance: number | null;
+  engine: number | null;
+  speed: number | null;
+}
+
+const sum = (list: (number | null)[]) => {
+  const known = list.filter((n): n is number => n != null);
+  return known.length ? known.reduce((a, b) => a + b, 0) : null;
+};
+
+/** Undated ones go last, in the order they were added. */
+const byDeparture = (a: { depart_at: string | null; id: number }, b: { depart_at: string | null; id: number }) =>
+  (a.depart_at || '9').localeCompare(b.depart_at || '9') || a.id - b.id;
+
+/** Average speed over several legs, weighted by how long each one took (when that's known). */
+function voyageSpeed(legs: Sail[]) {
+  const known = legs.map((l) => ({ speed: legSpeed(l), mins: sailMinutes(l) }))
+    .filter((x): x is { speed: number; mins: number | null } => x.speed != null);
+  if (!known.length) return null;
+  const timed = known.filter((x) => x.mins);
+  if (!timed.length) return known.reduce((a, x) => a + x.speed, 0) / known.length;
+  return timed.reduce((a, x) => a + x.speed * x.mins!, 0) / timed.reduce((a, x) => a + x.mins!, 0);
+}
+
+/** Put the voyages together from their legs and number them. Returns the latest first. */
+export function buildVoyages(rows: VoyageRow[], sails: Sail[]): Voyage[] {
+  const byVoyage = new Map<number, Sail[]>();
+  for (const s of sails) byVoyage.set(s.voyage_id, [...(byVoyage.get(s.voyage_id) || []), s]);
+  return rows.filter((v) => byVoyage.has(v.id)).map((v) => {
+    const legs = byVoyage.get(v.id)!.sort(byDeparture);
+    const last = legs[legs.length - 1];
+    return {
+      ...v,
+      number: 0,
+      legs,
+      depart_at: legs[0].depart_at,
+      from_place: legs[0].from_place,
+      // A last leg with no destination yet: the voyage has got as far as where that leg starts
+      to_place: last.to_place || (legs.length > 1 ? last.from_place : ''),
+      minutes: sum(legs.map(sailMinutes)),
+      distance: sum(legs.map((l) => l.distance_nm)),
+      engine: sum(legs.map(engineUsed)),
+      speed: voyageSpeed(legs),
+    };
+  }).sort(byDeparture).map((v, i) => ({ ...v, number: i + 1 })).reverse();
+}
+
+/** "#3 · 12 ביוני 2026 · אשקלון ← לרנקה": tells a leg apart in links and pick-lists. */
+export const legLabel = (s: Sail, voyages: Voyage[]) => {
+  const v = voyages.find((x) => x.id === s.voyage_id);
+  return [v && `#${v.number}`, fmtSailDate(s.depart_at), sailTitle(s)].filter(Boolean).join(' · ');
+};
 
 /** Now, as a local 'YYYY-MM-DDTHH:MM' rounded down to 5 minutes. */
 export function nowLocal() {
